@@ -276,9 +276,6 @@ int main(int argc, char **argv) {
         input.pointerPressed = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
         input.pointerReleased = IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
         input.pointerRightPressed = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
-        Vector2 wheel = GetMouseWheelMoveV();
-        input.scrollX = wheel.x;
-        input.scrollY = wheel.y;
         input.deltaTime = dt;
         input.textUtf8 = frameUtf8;
         input.textUtf8Length = frameUtf8Len;
@@ -347,11 +344,15 @@ int main(int argc, char **argv) {
             input.pointerReleased = false;
             input.pointerRightPressed = false;
         }
+        Vector2 wheel = GetMouseWheelMoveV();
         if (shotPath && forceScrollY != 0.0f) {
             // Feed the wheel delta on every frame but the last, so the panel has
             // settled by the time the screenshot is taken.
-            input.scrollY = (shotFrameCounter < shotFrames - 1) ? forceScrollY : 0.0f;
+            wheel.y = (shotFrameCounter < shotFrames - 1) ? forceScrollY : 0.0f;
         }
+        constexpr float wheelSensitivity = 3.0f; // 30 logical pixels per wheel notch.
+        input.scrollX = wheel.x * wheelSensitivity;
+        input.scrollY = wheel.y * wheelSensitivity;
 
         ui.theme = ClayWidgets_ThemeFromPreset((ClayWidgets_ThemePreset)demo.themePreset);
         const bool classic = demo.themePreset == CLAY_WIDGETS_THEME_PRESET_WIN95;
