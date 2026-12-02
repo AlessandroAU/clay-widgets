@@ -688,6 +688,30 @@ static void TestScrollBarThumbDrag(void) {
     Frame(moveInput, body);
     scrollData = Clay_GetScrollContainerData(contentId);
     CHECK(scrollData.scrollPosition->y == draggedY);
+
+    // Switching to the classic preset adds working line buttons at both ends.
+    ui.theme = ClayWidgets_ThemeWin95();
+    Frame(MakeInput(), body);
+    Frame(MakeInput(), body);
+    auto track = ClayWidgets__ChildId(contentId, CLAY_STRING("ClayWidgetsScrollBarTrack"), 0);
+    auto arrow = Clay_GetElementData(ClayWidgets__ChildId(track, CLAY_STRING("Arrow"), 1));
+    CHECK(arrow.found);
+    cx = arrow.boundingBox.x + arrow.boundingBox.width / 2;
+    cy = arrow.boundingBox.y + arrow.boundingBox.height / 2;
+    float start = scrollData.scrollPosition->y;
+    Frame(PressAt(cx, cy), body);
+    CHECK(scrollData.scrollPosition->y == start - ui.theme.fontSizeBody);
+    ClayWidgets_Input held = MakeInput();
+    held.mouseX = cx; held.mouseY = cy; held.pointerDown = true;
+    for (int i = 0; i < 32; ++i) Frame(held, body);
+    CHECK(scrollData.scrollPosition->y < start - ui.theme.fontSizeBody);
+    Frame(ReleaseAt(cx, cy), body);
+    CHECK(ui.activeId == 0);
+    arrow = Clay_GetElementData(ClayWidgets__ChildId(track, CLAY_STRING("Arrow"), 0));
+    CHECK(arrow.found);
+    start = scrollData.scrollPosition->y;
+    Frame(PressAt(cx, arrow.boundingBox.y + arrow.boundingBox.height / 2), body);
+    CHECK(scrollData.scrollPosition->y == start + ui.theme.fontSizeBody);
 }
 
 // A tooltip appears after the pointer dwells on its anchor, and leaving the
@@ -1162,6 +1186,25 @@ static void TestBeveledEdgesAndShadows(void) {
     CHECK(right->boundingBox.x == floorf(surface->boundingBox.x + surface->boundingBox.width));
     CHECK(under->boundingBox.y == floorf(surface->boundingBox.y + surface->boundingBox.height));
     CHECK(right->boundingBox.width == (float)ui.theme.shadowOffset);
+
+    // A primary command has the same gray face and an extra outer border.
+    Clay_ElementId primary = CLAY_ID("ClassicPrimary");
+    Clay_ElementId progress = CLAY_ID("ClassicProgress");
+    auto classicControls = [&]() {
+        ClayWidgets_Button(&ui, primary, CLAY_STRING("Apply"), {CLAY_WIDGETS_BUTTON_PRIMARY});
+        ClayWidgets_ProgressBar(&ui, progress, 0.5f, {});
+    };
+    auto commands = Frame(MakeInput(), classicControls);
+    CHECK(countRects(commands, primary.id) == 13);
+    CHECK(SameColor(commands.internalArray[indexOf(commands, primary.id)].renderData.rectangle.backgroundColor, ui.theme.surfaceAltColor));
+    auto blocks = ClayWidgets__ChildId(progress, CLAY_STRING("ProgressFill"), 0);
+    CHECK(countRects(commands, blocks.id) > 1);
+    ClayWidgets_RequestFocus(&ui, primary);
+    commands = Frame(MakeInput(), classicControls);
+    CHECK(countRects(commands, primary.id) > 17);
+    auto selected = ClayWidgets__RowColorsFor(&ui, true, false);
+    CHECK(SameColor(selected.background, ui.theme.selectionColor));
+    CHECK(SameColor(selected.text, ui.theme.onSelectionColor));
 
     ui.theme = saved;
     // Back on a flat theme the same tags produce nothing again.

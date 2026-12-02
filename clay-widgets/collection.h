@@ -72,7 +72,7 @@ static ClayWidgets__VisibleRows ClayWidgets__BeginVirtualRows(ClayWidgets_Contex
     int32_t end = ClayWidgets__MinI32(count, first + (int32_t)(height / rowHeight) + 3);
     ClayWidgets__BeginScrollElement(id, CLAY__INIT(Clay_ElementDeclaration) {
         .layout = { .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIXED(height) },
-            .padding = { .right = CLAY_WIDGETS_SCROLLBAR_WIDTH + 4 }, .layoutDirection = CLAY_TOP_TO_BOTTOM },
+            .padding = { .right = (uint16_t)(ClayWidgets__ScrollBarWidth(ctx) + 4) }, .layoutDirection = CLAY_TOP_TO_BOTTOM },
         .clip = { .horizontal = true, .vertical = true },
     });
     ClayWidgets__Spacer(first * rowHeight);
@@ -215,7 +215,7 @@ bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
     Clay_ElementId headerRow = ClayWidgets__ChildId(id, CLAY_STRING("TableHeaderRow"),0);
     Clay_ScrollContainerData bodyScroll = Clay_GetScrollContainerData(body);
     float horizontalOffset = bodyScroll.found && bodyScroll.scrollPosition ? bodyScroll.scrollPosition->x : 0;
-    const uint16_t gutter = CLAY_WIDGETS_SCROLLBAR_WIDTH + 4;
+    const uint16_t gutter = ClayWidgets__ScrollBarWidth(ctx) + 4;
     const float radius = (float)ctx->theme.radiusMd;
     // Clay's scissor is rectangular. Keep child fills inside the rounded frame
     // so scrolling rows cannot paint over its corners.
@@ -287,6 +287,8 @@ bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
                 ClayWidgets__SortRows(order,rowCount,state,compare,data);
                 state->anchor=state->focusedRow=0;
             }
+            ClayWidgets_SetEdge(ctx, header, CLAY_WIDGETS_EDGE_RAISED_THIN);
+            if (headerFocused) ClayWidgets__FocusRect(ctx, header);
             ClayWidgets__RegisterWheelFallthrough(ctx,header);
             CLAY(header, {
                 .layout = {
@@ -339,20 +341,25 @@ bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
         if (v == rows.bottom) {
             rowRadius.bottomLeft = rowRadius.bottomRight = frameRadius;
         }
+        bool selected = selection && selection[record];
+        bool classic = ClayWidgets__IsBeveled(ctx);
+        ClayWidgets__RowColors colors = ClayWidgets__RowColorsFor(ctx, selected, false);
+        if (!selected) colors.background = classic ? ctx->theme.fieldColor : v%2 ? ctx->theme.surfaceAltColor : ctx->theme.surfaceColor;
         CLAY(row, { .layout = { .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIXED(rows.rowHeight) } },
-            .backgroundColor = selection && selection[record] ? ctx->theme.accentMutedColor : v%2 ? ctx->theme.surfaceAltColor : ctx->theme.surfaceColor,
+            .backgroundColor = colors.background,
             .cornerRadius = rowRadius }) {
             for (int32_t col=0;col<columnCount;++col) {
                 Clay_ElementId cellId = ClayWidgets__ChildId(row,CLAY_STRING("DataCell"),col);
                 ClayWidgets__RegisterWheelFallthrough(ctx,cellId);
                 CLAY(cellId, { .layout = { .sizing = { .width = CLAY_SIZING_FIXED(state->widths[col]), .height = CLAY_SIZING_GROW(0) },
                     .padding = { .left = ctx->theme.spacing.sm, .right = ctx->theme.spacing.sm }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+                    .backgroundColor = classic && drawCells && drawCells[col] ? ctx->theme.fieldColor : ClayWidgets__FadeToClear(colors.background),
                     .clip = { .horizontal = true },
-                    .border = { .color = ctx->theme.borderColor, .width = { .right = 1 } } }) {
+                    .border = ClayWidgets__EdgeBorder(ctx, ctx->theme.borderColor, CLAY__INIT(Clay_BorderWidth) { 0, 1, 0, 0, 0 }) }) {
                     if (drawCells && drawCells[col]) {
                         drawCells[col](ctx, ClayWidgets__ChildId(cellId, CLAY_STRING("Content"), 0), record, col, data);
                     } else {
-                        ClayWidgets__TextLine(ctx, cell(record,col,data), disabled ? ctx->theme.textMutedColor : ctx->theme.textColor);
+                        ClayWidgets__TextLine(ctx, cell(record,col,data), disabled ? ctx->theme.textMutedColor : colors.text);
                     }
                 }
             }
@@ -364,7 +371,7 @@ bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
     // cell. It remains visible even when there are too few rows to scroll.
     CLAY(ClayWidgets__ChildId(id,CLAY_STRING("TableScrollColumn"),0), {
         // Overlap the data cells' right border so the shared edge is one pixel.
-        .layout = { .sizing = { .width = CLAY_SIZING_FIXED(gutter + 1),
+        .layout = { .sizing = { .width = CLAY_SIZING_FIXED((float)gutter + 1.0f),
             .height = CLAY_SIZING_FIXED(headerHeight + (options.height > 0 ? options.height : 240)) } },
         .backgroundColor = ctx->theme.surfaceAltColor,
         .floating = { .offset = { -(float)frameInset, (float)frameInset },

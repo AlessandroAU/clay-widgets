@@ -187,9 +187,12 @@ static Clay_ElementId ClayWidgets__ChildId(Clay_ElementId parent, Clay_String la
     return Clay__HashStringWithOffset(label, (uint32_t)index, parent.id);
 }
 
+static bool ClayWidgets__IsBeveled(const ClayWidgets_Context *ctx);
+
 // One-line input field height (text input, combo trigger): the body font plus
 // vertical breathing room. Shared so mixed rows of fields line up exactly.
 static float ClayWidgets__FieldHeight(const ClayWidgets_Context *ctx) {
+    if (ClayWidgets__IsBeveled(ctx)) return (float)ctx->theme.fontSizeBody + 7.0f;
     return (float)(ctx->theme.fontSizeBody + (int32_t)ctx->theme.spacing.md + 8);
 }
 
@@ -199,6 +202,7 @@ static float ClayWidgets__FieldHeight(const ClayWidgets_Context *ctx) {
 // whole-pixel so its border and mark stay crisp. The +4 reproduces the 20px
 // controls this library shipped with when body text was 16.
 static float ClayWidgets__ControlSize(const ClayWidgets_Context *ctx) {
+    if (ClayWidgets__IsBeveled(ctx)) return fmaxf(9.0f, (float)ctx->theme.fontSizeBody - 1.0f);
     return (float)ctx->theme.fontSizeBody + 4.0f;
 }
 
@@ -470,7 +474,7 @@ static Clay_TransitionElementConfig ClayWidgets__ColorTransition(const ClayWidge
     Clay_TransitionElementConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
     // Disabled widgets snap: greying out is a state change, not feedback.
-    if (ctx && ctx->animationsEnabled && !ctx->disabledDepth) {
+    if (ctx && ctx->animationsEnabled && !ctx->disabledDepth && !ClayWidgets__IsBeveled(ctx)) {
         cfg.handler = Clay_EaseOut;
         cfg.duration = CLAY_WIDGETS_ANIM_HOVER_DURATION;
         cfg.properties = CLAY_TRANSITION_PROPERTY_BACKGROUND_COLOR;
@@ -1121,9 +1125,9 @@ typedef struct ClayWidgets__RowColors {
 
 static ClayWidgets__RowColors ClayWidgets__RowColorsFor(const ClayWidgets_Context *ctx, bool selected, bool highlighted) {
     ClayWidgets__RowColors colors = { ClayWidgets__FadeToClear(ctx->theme.selectionColor), ctx->theme.textColor };
-    if (selected) {
+    if (selected && !ClayWidgets__IsBeveled(ctx)) {
         colors.background = ctx->theme.accentMutedColor;
-    } else if (highlighted) {
+    } else if (selected || highlighted) {
         colors.background = ctx->theme.selectionColor;
         colors.text = ctx->theme.onSelectionColor;
     }
@@ -1352,6 +1356,7 @@ static void ClayWidgets__UpdateWheelMomentum(ClayWidgets_Context *ctx, Clay_Vect
 #define CLAY_WIDGETS__DECOR_SHADOW (1u << 0)
 #define CLAY_WIDGETS__DECOR_FOCUS  (1u << 1)
 #define CLAY_WIDGETS__DECOR_CORNER (1u << 2)
+#define CLAY_WIDGETS__DECOR_BLOCKS (1u << 3)
 
 // Slot for `id` in the open-addressed decoration table, or NULL when the table
 // is full (create) or the id isn't decorated (lookup).
@@ -1440,6 +1445,23 @@ static bool ClayWidgets__IsBeveled(const ClayWidgets_Context *ctx) {
     return ctx && ctx->theme.edgeStyle == CLAY_WIDGETS_EDGE_STYLE_BEVEL;
 }
 
+static uint16_t ClayWidgets__ScrollBarWidth(const ClayWidgets_Context *ctx) {
+    return (uint16_t)(ClayWidgets__IsBeveled(ctx) ? CLAY_WIDGETS_SCROLLBAR_WIDTH + 8 : CLAY_WIDGETS_SCROLLBAR_WIDTH);
+}
+
+// The filled arrow used on the small square command buttons.
+static void ClayWidgets__Arrow(Clay_Color color, bool down) {
+    CLAY_AUTO_ID({ .layout = { .childAlignment = { .x = CLAY_ALIGN_X_CENTER }, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+        for (int i = 0; i < 4; ++i) {
+            float width = (float)(1 + 2 * (down ? 3 - i : i));
+            CLAY_AUTO_ID({
+                .layout = { .sizing = { .width = CLAY_SIZING_FIXED(width), .height = CLAY_SIZING_FIXED(1) } },
+                .backgroundColor = color,
+            }) {}
+        }
+    }
+}
+
 // The places where the two looks differ the same way in several widgets are
 // answered here, so those widgets don't each branch on the edge style.
 
@@ -1504,15 +1526,17 @@ typedef struct ClayWidgets__EdgeBand {
 
 // Fills `bands` (outermost first) for an edge role and returns how many there
 // are: 2 for the full classic edge, 1 for the thin variants, 0 for none.
-static int32_t ClayWidgets__EdgeBands(const ClayWidgets_Theme *theme, ClayWidgets_Edge edge, ClayWidgets__EdgeBand bands[2]) {
+static int32_t ClayWidgets__EdgeBands(const ClayWidgets_Theme *theme, ClayWidgets_Edge edge, ClayWidgets__EdgeBand bands[3]) {
     switch (edge) {
+        case CLAY_WIDGETS_EDGE_TAB_PAGE:
+        case CLAY_WIDGETS_EDGE_TAB:
         case CLAY_WIDGETS_EDGE_RAISED:
             bands[0] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeLightColor, theme->edgeDarkColor };
             bands[1] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeHighlightColor, theme->edgeShadowColor };
             return 2;
         case CLAY_WIDGETS_EDGE_SUNKEN:
-            bands[0] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeDarkColor, theme->edgeHighlightColor };
-            bands[1] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeShadowColor, theme->edgeLightColor };
+            bands[0] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeShadowColor, theme->edgeHighlightColor };
+            bands[1] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeDarkColor, theme->edgeLightColor };
             return 2;
         case CLAY_WIDGETS_EDGE_RAISED_THIN:
             bands[0] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeHighlightColor, theme->edgeShadowColor };
@@ -1520,6 +1544,15 @@ static int32_t ClayWidgets__EdgeBands(const ClayWidgets_Theme *theme, ClayWidget
         case CLAY_WIDGETS_EDGE_SUNKEN_THIN:
             bands[0] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeShadowColor, theme->edgeHighlightColor };
             return 1;
+        case CLAY_WIDGETS_EDGE_GROUP:
+            bands[0] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeShadowColor, theme->edgeHighlightColor };
+            bands[1] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeHighlightColor, theme->edgeShadowColor };
+            return 2;
+        case CLAY_WIDGETS_EDGE_DEFAULT_BUTTON:
+            bands[0] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeDarkColor, theme->edgeDarkColor };
+            bands[1] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeHighlightColor, theme->edgeDarkColor };
+            bands[2] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeLightColor, theme->edgeShadowColor };
+            return 3;
         case CLAY_WIDGETS_EDGE_FRAME:
             bands[0] = CLAY__INIT(ClayWidgets__EdgeBand) { theme->edgeDarkColor, theme->edgeDarkColor };
             return 1;
@@ -1527,17 +1560,6 @@ static int32_t ClayWidgets__EdgeBands(const ClayWidgets_Theme *theme, ClayWidget
         default:
             return 0;
     }
-}
-
-// Rectangles painted after the element's background: the edge bands, then the
-// focus rectangle. Four per band, four for the focus rect.
-static int32_t ClayWidgets__DecorationRectsAfter(const ClayWidgets_Theme *theme, const ClayWidgets_Decoration *decoration) {
-    ClayWidgets__EdgeBand bands[2];
-    int32_t count = ClayWidgets__EdgeBands(theme, (ClayWidgets_Edge)decoration->edge, bands) * 4;
-    if (decoration->flags & CLAY_WIDGETS__DECOR_FOCUS) {
-        count += 4;
-    }
-    return count;
 }
 
 static Clay_RenderCommand ClayWidgets__DecorationRect(const Clay_RenderCommand *source, float x, float y, float width, float height, Clay_Color color) {
@@ -1551,6 +1573,52 @@ static Clay_RenderCommand ClayWidgets__DecorationRect(const Clay_RenderCommand *
     return command;
 }
 
+// Count and emit from the same snapped geometry so the in-place splice reserves
+// exactly the required room. Bound the number of marks on very wide controls.
+static int32_t ClayWidgets__PaintPattern(const ClayWidgets_Theme *theme, const ClayWidgets_Decoration *decoration,
+    const Clay_RenderCommand *source, int32_t bands, Clay_RenderCommand *out) {
+    float x = floorf(source->boundingBox.x), y = floorf(source->boundingBox.y);
+    float w = floorf(source->boundingBox.x + source->boundingBox.width) - x;
+    float h = floorf(source->boundingBox.y + source->boundingBox.height) - y;
+    if (w <= 0 || h <= 0) return 0;
+    if (decoration->flags & CLAY_WIDGETS__DECOR_BLOCKS) {
+        float pitch = fmaxf(ceilf(w / 128), floorf(h * 0.72f) + 2);
+        int32_t count = (int32_t)floorf((w + 1) / pitch);
+        if (out) for (int32_t i = 0; i < count; ++i) {
+            float offset = pitch * (i + 1) - 2;
+            out[i] = ClayWidgets__DecorationRect(source, x + offset, y, fminf(2, w - offset), h, theme->surfaceAltColor);
+        }
+        return count;
+    }
+    if (!(decoration->flags & CLAY_WIDGETS__DECOR_FOCUS)) return 0;
+    float inset = (float)bands + 1;
+    x += inset; y += inset; w -= 2 * inset; h -= 2 * inset;
+    if (w < 2 || h < 2) return 0;
+    float dash = fmaxf(1, ceilf(fmaxf(w, h) / 256));
+    float step = 2 * dash;
+    int32_t nx = (int32_t)ceilf(w / step), ny = (int32_t)ceilf((h - 3) / step);
+    if (out) {
+        for (int32_t i = 0; i < nx; ++i) {
+            float d = step * i, length = fminf(dash, w - d);
+            *out++ = ClayWidgets__DecorationRect(source, x + d, y, length, 1, theme->focusRingColor);
+            *out++ = ClayWidgets__DecorationRect(source, x + d, y + h - 1, length, 1, theme->focusRingColor);
+        }
+        for (int32_t i = 0; i < ny; ++i) {
+            float d = 2 + step * i, length = fminf(dash, h - 1 - d);
+            *out++ = ClayWidgets__DecorationRect(source, x, y + d, 1, length, theme->focusRingColor);
+            *out++ = ClayWidgets__DecorationRect(source, x + w - 1, y + d, 1, length, theme->focusRingColor);
+        }
+    }
+    return 2 * (nx + ny);
+}
+
+static int32_t ClayWidgets__DecorationRectsAfter(const ClayWidgets_Theme *theme,
+    const ClayWidgets_Decoration *decoration, const Clay_RenderCommand *source) {
+    ClayWidgets__EdgeBand bands[3];
+    int32_t n = ClayWidgets__EdgeBands(theme, (ClayWidgets_Edge)decoration->edge, bands);
+    return 4 * n + ClayWidgets__PaintPattern(theme, decoration, source, n, NULL);
+}
+
 // Paints the bands (and focus rectangle) for one decorated element into `out`,
 // in draw order, and returns how many commands were written - always exactly
 // what ClayWidgets__DecorationRectsAfter promised, so a band with no room left
@@ -1562,12 +1630,17 @@ static int32_t ClayWidgets__PaintEdge(
     const Clay_RenderCommand *source,
     Clay_RenderCommand *out
 ) {
-    ClayWidgets__EdgeBand bands[2];
+    ClayWidgets__EdgeBand bands[3];
     int32_t bandCount = ClayWidgets__EdgeBands(theme, (ClayWidgets_Edge)decoration->edge, bands);
     float x = floorf(source->boundingBox.x);
     float y = floorf(source->boundingBox.y);
     float width = floorf(source->boundingBox.x + source->boundingBox.width) - x;
     float height = floorf(source->boundingBox.y + source->boundingBox.height) - y;
+    if (decoration->edge == CLAY_WIDGETS_EDGE_GROUP) {
+        float captionInset = floorf(theme->fontSizeBody * 0.5f);
+        y += captionInset;
+        height -= captionInset;
+    }
     int32_t written = 0;
 
     for (int32_t band = 0; band < bandCount; ++band) {
@@ -1582,30 +1655,14 @@ static int32_t ClayWidgets__PaintEdge(
         }
         // Top/left first, bottom/right second: the second run wins the two
         // corners they share, which is what gives the classic mitred edge.
-        out[written++] = ClayWidgets__DecorationRect(source, x + inset, y + inset, bandWidth, 1.0f, bands[band].topLeft);
+        float top = decoration->edge == CLAY_WIDGETS_EDGE_TAB_PAGE ? 0.0f : 1.0f;
+        out[written++] = ClayWidgets__DecorationRect(source, x + inset, y + inset, bandWidth, top, bands[band].topLeft);
         out[written++] = ClayWidgets__DecorationRect(source, x + inset, y + inset, 1.0f, bandHeight, bands[band].topLeft);
-        out[written++] = ClayWidgets__DecorationRect(source, x + inset, y + height - inset - 1.0f, bandWidth, 1.0f, bands[band].bottomRight);
+        out[written++] = ClayWidgets__DecorationRect(source, x + inset, y + height - inset - 1.0f, bandWidth, decoration->edge == CLAY_WIDGETS_EDGE_TAB ? 0.0f : 1.0f, bands[band].bottomRight);
         out[written++] = ClayWidgets__DecorationRect(source, x + width - inset - 1.0f, y + inset, 1.0f, bandHeight, bands[band].bottomRight);
     }
 
-    if (decoration->flags & CLAY_WIDGETS__DECOR_FOCUS) {
-        // Inset past the edge bands, like the focus rectangle a classic button
-        // draws around its label.
-        float inset = (float)bandCount + 2.0f;
-        float rectWidth = width - inset * 2.0f;
-        float rectHeight = height - inset * 2.0f;
-        if (rectWidth < 1.0f || rectHeight < 1.0f) {
-            rectWidth = 0.0f;
-            rectHeight = 0.0f;
-        }
-        Clay_Color focus = theme->focusRingColor;
-        out[written++] = ClayWidgets__DecorationRect(source, x + inset, y + inset, rectWidth, 1.0f, focus);
-        out[written++] = ClayWidgets__DecorationRect(source, x + inset, y + height - inset - 1.0f, rectWidth, 1.0f, focus);
-        out[written++] = ClayWidgets__DecorationRect(source, x + inset, y + inset, 1.0f, rectHeight, focus);
-        out[written++] = ClayWidgets__DecorationRect(source, x + width - inset - 1.0f, y + inset, 1.0f, rectHeight, focus);
-    }
-
-    return written;
+    return written + ClayWidgets__PaintPattern(theme, decoration, source, bandCount, out + written);
 }
 
 // The two strips of a hard drop shadow: down the right side and along the
@@ -1645,7 +1702,7 @@ static void ClayWidgets__PaintDecorations(ClayWidgets_Context *ctx, Clay_RenderC
         if (!decoration) {
             continue;
         }
-        extra += ClayWidgets__DecorationRectsAfter(&ctx->theme, decoration);
+        extra += ClayWidgets__DecorationRectsAfter(&ctx->theme, decoration, command);
         if (decoration->flags & CLAY_WIDGETS__DECOR_SHADOW) {
             extra += 2;
         }
@@ -1674,7 +1731,7 @@ static void ClayWidgets__PaintDecorations(ClayWidgets_Context *ctx, Clay_RenderC
             command.renderData.rectangle.cornerRadius = decoration->corner;
         }
 
-        int32_t after = ClayWidgets__DecorationRectsAfter(&ctx->theme, decoration);
+        int32_t after = ClayWidgets__DecorationRectsAfter(&ctx->theme, decoration, &command);
         write -= after;
         if (after > 0) {
             ClayWidgets__PaintEdge(&ctx->theme, decoration, &command, &array[write]);

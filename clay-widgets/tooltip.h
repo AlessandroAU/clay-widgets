@@ -64,6 +64,7 @@ void ClayWidgets_Tooltip(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Clay
 
     Clay_ElementId tooltipId = ClayWidgets__ChildId(anchorId, CLAY_STRING("ClayWidgetsTooltip"), 0);
 
+    ClayWidgets_SetEdge(ctx, tooltipId, CLAY_WIDGETS_EDGE_FRAME);
     CLAY(tooltipId, {
         .layout = {
             .sizing = { .width = CLAY_SIZING_FIT(0, 0), .height = CLAY_SIZING_FIT(0, 0) },
@@ -74,7 +75,7 @@ void ClayWidgets_Tooltip(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Clay
                 .bottom = ctx->theme.spacing.xs,
             },
         },
-        .backgroundColor = ctx->theme.surfaceColor,
+        .backgroundColor = ClayWidgets__IsBeveled(ctx) ? CLAY__INIT(Clay_Color) {255, 255, 225, 255} : ctx->theme.surfaceColor,
         .cornerRadius = CLAY_CORNER_RADIUS((float)ctx->theme.radiusSm),
         .floating = {
             .offset = { .x = 0.0f, .y = 6.0f },

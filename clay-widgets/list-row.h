@@ -32,12 +32,8 @@ bool ClayWidgets_SelectRow(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Str
     bool over = interaction.over;
     bool clicked = interaction.clicked;
 
-    Clay_Color rowBg = ClayWidgets__FadeToClear(ctx->theme.selectionColor);
-    if (selected) {
-        rowBg = ctx->theme.accentMutedColor;
-    } else if (over) {
-        rowBg = ctx->theme.selectionColor;
-    }
+    ClayWidgets__RowColors colors = ClayWidgets__RowColorsFor(ctx, selected, over);
+    bool highlighted = ClayWidgets__IsBeveled(ctx) && (selected || over);
 
     CLAY(id, {
         .layout = {
@@ -52,7 +48,7 @@ bool ClayWidgets_SelectRow(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Str
             .childAlignment = { .y = CLAY_ALIGN_Y_CENTER },
             .layoutDirection = CLAY_LEFT_TO_RIGHT,
         },
-        .backgroundColor = rowBg,
+        .backgroundColor = colors.background,
         .cornerRadius = CLAY_CORNER_RADIUS((float)ctx->theme.radiusSm),
         .transition = ClayWidgets__ColorTransition(ctx),
     }) {
@@ -69,7 +65,7 @@ bool ClayWidgets_SelectRow(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Str
             }) {}
         }
 
-        ClayWidgets__TextLine(ctx, text, ctx->theme.textColor);
+        ClayWidgets__TextLine(ctx, text, highlighted ? colors.text : ctx->theme.textColor);
 
         if (trailing.length > 0) {
             // A grow spacer pushes the trailing string to the right edge.
@@ -83,7 +79,7 @@ bool ClayWidgets_SelectRow(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Str
             }) {}
 
             CLAY_TEXT(trailing, {
-                .textColor = ctx->theme.textMutedColor,
+                .textColor = highlighted ? colors.text : ctx->theme.textMutedColor,
                 .fontId = ctx->theme.fontBody,
                 .fontSize = ctx->theme.fontSizeSmall,
                 .wrapMode = CLAY_TEXT_WRAP_NONE,

@@ -31,6 +31,7 @@ bool ClayWidgets_TextArea(
 
 // Defined in scroll-bar.h, which is included after this header.
 void ClayWidgets_ScrollBar(ClayWidgets_Context *ctx, Clay_ElementId scrollContainerId);
+static void ClayWidgets__ScrollBarAt(ClayWidgets_Context *ctx, Clay_ElementId scrollContainerId, float offsetX, bool tableColumn);
 
 // Effectively-infinite wrap width: NextRowBreak short-circuits at or above
 // this, making a hard line a single visual row (the noWrap mode, and the
@@ -465,7 +466,7 @@ bool ClayWidgets_TextArea(
                 },
                 .padding = {
                     .left = ctx->theme.spacing.md,
-                    .right = ctx->theme.spacing.md,
+                    .right = (uint16_t)(ctx->theme.spacing.md + (ClayWidgets__IsBeveled(ctx) ? ClayWidgets__ScrollBarWidth(ctx) : 0)),
                     .top = ctx->theme.spacing.sm,
                     .bottom = ctx->theme.spacing.sm,
                 },
@@ -637,7 +638,8 @@ bool ClayWidgets_TextArea(
 
             ClayWidgets__EndElement(); // content clip
 
-            ClayWidgets_ScrollBar(ctx, contentId);
+            if (ClayWidgets__IsBeveled(ctx)) ClayWidgets__ScrollBarAt(ctx, contentId, ClayWidgets__ScrollBarWidth(ctx), false);
+            else ClayWidgets_ScrollBar(ctx, contentId);
         }
     }
 

@@ -103,8 +103,11 @@ bool ClayWidgets_Slider(
     }
     Clay_Color fillColor = ClayWidgets__MixColor(lowColor, ctx->theme.accentColor, t);
 
-    // Sunken track, like the channel a classic trackbar slides in.
-    ClayWidgets_SetEdge(ctx, id, CLAY_WIDGETS_EDGE_SUNKEN);
+    bool classic = ClayWidgets__IsBeveled(ctx);
+    bool thumb = classic || options.showThumb;
+    uint16_t readout = classic && options.showValue ? ctx->theme.fontSizeSmall : 0;
+    Clay_Padding trackPadding = CLAY_PADDING_ALL(ClayWidgets__EdgeInset(ctx));
+    trackPadding.top += readout;
     if (focused) {
         ClayWidgets__FocusRect(ctx, id);
     }
@@ -115,25 +118,27 @@ bool ClayWidgets_Slider(
     const Clay_Color clear = CLAY__INIT(Clay_Color){0, 0, 0, 0};
     CLAY(id, {
         .layout = {
-            .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIXED(options.showThumb ? 24.f : 18.f) },
-            .padding = CLAY_PADDING_ALL(ClayWidgets__EdgeInset(ctx)),
+            .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIXED(thumb ? 24.f + readout : 18.f) },
+            .padding = trackPadding,
             .childAlignment = { .x = CLAY_ALIGN_X_LEFT, .y = CLAY_ALIGN_Y_CENTER },
         },
-        .backgroundColor = options.showThumb ? clear : ctx->theme.surfaceAltColor,
+        .backgroundColor = !classic && options.showThumb ? clear : ctx->theme.surfaceAltColor,
         .cornerRadius = CLAY_CORNER_RADIUS(ctx->theme.radiusSm > 0 ? 9.0f : 0.0f),
         .border = ClayWidgets__Border(ctx, (focused || over) ? ctx->theme.focusRingColor
             : options.showThumb ? clear : ctx->theme.borderColor),
     }) {
-        if (options.showThumb) {
-            CLAY_AUTO_ID({
+        if (thumb) {
+            Clay_ElementId channel = ClayWidgets__ChildId(id, CLAY_STRING("Channel"), 0);
+            ClayWidgets_SetEdge(ctx, channel, CLAY_WIDGETS_EDGE_SUNKEN_THIN);
+            CLAY(channel, {
                 .layout = { .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIXED(4) } },
                 .backgroundColor = ctx->theme.borderColor,
-                .cornerRadius = CLAY_CORNER_RADIUS(2),
+                .cornerRadius = CLAY_CORNER_RADIUS(classic ? 0.0f : 2.0f),
             }) {
-                CLAY_AUTO_ID({
+                if (!classic) CLAY_AUTO_ID({
                     .layout = { .sizing = { .width = CLAY_SIZING_PERCENT(t), .height = CLAY_SIZING_FIXED(4) } },
                     .backgroundColor = ctx->theme.accentColor,
-                    .cornerRadius = CLAY_CORNER_RADIUS(2),
+                    .cornerRadius = CLAY_CORNER_RADIUS(classic ? 0.0f : 2.0f),
                 }) {}
             }
             // The handle rides a floating row: a spacer as wide as the fill, then
@@ -146,6 +151,7 @@ bool ClayWidgets_Slider(
                     .layoutDirection = CLAY_LEFT_TO_RIGHT,
                 },
                 .floating = {
+                    .offset = { .y = readout * 0.5f },
                     .attachPoints = { .element = CLAY_ATTACH_POINT_LEFT_CENTER, .parent = CLAY_ATTACH_POINT_LEFT_CENTER },
                     .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
                     .attachTo = CLAY_ATTACH_TO_PARENT,
@@ -153,10 +159,12 @@ bool ClayWidgets_Slider(
                 },
             }) {
                 CLAY_AUTO_ID({ .layout = { .sizing = { .width = CLAY_SIZING_PERCENT(t), .height = CLAY_SIZING_FIXED(16) } } }) {}
-                CLAY_AUTO_ID({
+                Clay_ElementId handle = ClayWidgets__ChildId(id, CLAY_STRING("Handle"), 0);
+                ClayWidgets_SetEdge(ctx, handle, CLAY_WIDGETS_EDGE_RAISED);
+                CLAY(handle, {
                     .layout = { .sizing = { .width = CLAY_SIZING_FIXED(16), .height = CLAY_SIZING_FIXED(16) } },
-                    .backgroundColor = disabled ? fillColor : ctx->theme.accentColor,
-                    .cornerRadius = CLAY_CORNER_RADIUS(8),
+                    .backgroundColor = classic ? ctx->theme.surfaceAltColor : disabled ? fillColor : ctx->theme.accentColor,
+                    .cornerRadius = CLAY_CORNER_RADIUS(classic ? 0.0f : 8.0f),
                 }) {}
             }
         } else {
@@ -199,8 +207,8 @@ bool ClayWidgets_Slider(
                     .parentId = id.id,
                     .zIndex = ClayWidgets__OverlayZ(ctx, 1),
                     .attachPoints = {
-                        .element = CLAY_ATTACH_POINT_CENTER_CENTER,
-                        .parent = CLAY_ATTACH_POINT_CENTER_CENTER,
+                        .element = classic ? CLAY_ATTACH_POINT_CENTER_TOP : CLAY_ATTACH_POINT_CENTER_CENTER,
+                        .parent = classic ? CLAY_ATTACH_POINT_CENTER_TOP : CLAY_ATTACH_POINT_CENTER_CENTER,
                     },
                     .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
                     .attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID,

@@ -166,8 +166,8 @@ ClayWidgets_Theme ClayWidgets_ThemeWin95(void) {
         CLAY__INIT(Clay_Color) {0, 0, 128, 255},        // accentColor      - navy selection
         CLAY__INIT(Clay_Color) {0, 0, 128, 90},         // accentMutedColor - navy wash
         CLAY__INIT(Clay_Color) {128, 128, 128, 255},    // borderColor      - shadow grey
-        CLAY__INIT(Clay_Color) {198, 198, 198, 255},    // hoverColor       - barely-lit face
-        CLAY__INIT(Clay_Color) {176, 176, 176, 255},    // pressedColor     - sunken grey
+        CLAY__INIT(Clay_Color) {192, 192, 192, 255},    // hoverColor       - button face
+        CLAY__INIT(Clay_Color) {192, 192, 192, 255},    // pressedColor     - depth comes from the edge
         CLAY__INIT(Clay_Color) {0, 0, 0, 255}           // focusRingColor   - black focus rect
     );
 
@@ -182,7 +182,8 @@ ClayWidgets_Theme ClayWidgets_ThemeWin95(void) {
     theme.edgeLightColor = CLAY__INIT(Clay_Color) {223, 223, 223, 255};
     theme.edgeHighlightColor = CLAY__INIT(Clay_Color) {255, 255, 255, 255};
     theme.edgeShadowColor = CLAY__INIT(Clay_Color) {128, 128, 128, 255};
-    theme.edgeDarkColor = CLAY__INIT(Clay_Color) {10, 10, 10, 255};
+    theme.edgeDarkColor = CLAY__INIT(Clay_Color) {0, 0, 0, 255};
+    theme.scrimColor = CLAY__INIT(Clay_Color) {0, 0, 0, 0};
 
     // The hard shadow menus and dialogs cast onto the surface behind them.
     theme.shadowColor = CLAY__INIT(Clay_Color) {0, 0, 0, 96};
@@ -202,13 +203,13 @@ ClayWidgets_Theme ClayWidgets_ThemeWin95(void) {
     theme.onAccentColor = CLAY__INIT(Clay_Color) {255, 255, 255, 255};
 
     // Small type and tight spacing, the way a 96-DPI dialog was laid out.
-    theme.fontSizeBody = 16;
-    theme.fontSizeHeading = 22;
-    theme.fontSizeSmall = 13;
-    theme.spacing.xs = 3;
-    theme.spacing.sm = 6;
-    theme.spacing.md = 9;
-    theme.spacing.lg = 12;
+    theme.fontSizeBody = 14;
+    theme.fontSizeHeading = 14;
+    theme.fontSizeSmall = 14;
+    theme.spacing.xs = 2;
+    theme.spacing.sm = 4;
+    theme.spacing.md = 6;
+    theme.spacing.lg = 10;
 
     return theme;
 }

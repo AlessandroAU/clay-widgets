@@ -32,6 +32,8 @@
 // with no external asset files. The renderer itself is font-agnostic; the demo
 // hands these bytes to its FontCache below.
 #include "assets/generated/embedded-font.h"
+#include "assets/generated/classic-regular.h"
+#include "assets/generated/classic-bold.h"
 
 namespace {
 
@@ -162,6 +164,9 @@ int main(int argc, char **argv) {
     fontCache.fallback = GetFontDefault();
     fontCache.ttfData = kEmbeddedRobotoTTF;
     fontCache.ttfSize = static_cast<int>(kEmbeddedRobotoTTFSize);
+    constexpr uint16_t classicRegular = 1, classicBold = 2;
+    FontCache_Register(fontCache, classicRegular, kClassicRegular, kClassicRegularSize);
+    FontCache_Register(fontCache, classicBold, kClassicBold, kClassicBoldSize);
     {
         // Probe once at the body size: fail loudly (and fall back to the default
         // font) if the embedded bytes are bad, and warm the most-used size. The
@@ -355,6 +360,11 @@ int main(int argc, char **argv) {
         }
 
         ui.theme = ClayWidgets_ThemeFromPreset((ClayWidgets_ThemePreset)demo.themePreset);
+        const bool classic = demo.themePreset == CLAY_WIDGETS_THEME_PRESET_WIN95;
+        if (classic) {
+            ui.theme.fontBody = classicRegular;
+            ui.theme.fontHeading = classicBold;
+        }
         ApplyFontScale(ui.theme, demo.fontScale);
         ui.animationsEnabled = demo.animationsOn && !disableAnim;
 
@@ -373,11 +383,12 @@ int main(int argc, char **argv) {
             ui.input.keyEnter = true;
         }
 
+        ClayWidgets_SetEdge(&ui, CLAY_ID("Root"), CLAY_WIDGETS_EDGE_RAISED);
         CLAY(CLAY_ID("Root"), {
             .layout = {
                 .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_GROW(0) },
-                .padding = CLAY_PADDING_ALL(16),
-                .childGap = 12,
+                .padding = CLAY_PADDING_ALL((uint16_t)(classic ? 3 : 16)),
+                .childGap = (uint16_t)(classic ? 0 : 12),
                 .layoutDirection = CLAY_TOP_TO_BOTTOM,
             },
             .backgroundColor = ui.theme.surfaceColor,
@@ -386,6 +397,17 @@ int main(int argc, char **argv) {
             DrawMenuBar(ui, demo);
             DrawNavBar(ui, demo);
 
+            if (classic) {
+                Clay_ElementId page = CLAY_ID("ClassicTabPage");
+                ClayWidgets_SetEdge(&ui, page, CLAY_WIDGETS_EDGE_TAB_PAGE);
+                ClayWidgets__BeginElement(page, {
+                    .layout = {
+                        .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_GROW(0) },
+                        .padding = CLAY_PADDING_ALL(4), .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                    },
+                    .backgroundColor = ui.theme.surfaceColor,
+                });
+            }
             switch (demo.activeView) {
                 case kViewTasks:
                     DrawTasksView(ui, demo, compactLayout);
@@ -402,6 +424,7 @@ int main(int argc, char **argv) {
                     break;
             }
 
+            if (classic) ClayWidgets__EndElement();
             DrawStatusBar(ui, demo);
 
             // Floating layers last so they overlay every view; the toast layer

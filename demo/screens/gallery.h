@@ -24,7 +24,7 @@ static void DrawGalleryView(ClayWidgets_Context &ui, DemoState &s, DemoIcons &ic
         {
             ClayWidgets_BeginCard(&ui, CLAY_ID("ButtonsCard"), CLAY_STRING("Buttons"), {});
             {
-                MutedLabel(ui, CLAY_STRING("Four variants: default, primary (accent), danger, and disabled."));
+                MutedLabel(ui, CLAY_STRING("Default, primary, danger, and disabled buttons."));
                 CLAY(CLAY_ID("GalleryButtonRow"), {
                     .layout = {
                         .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIT(0, 0) },

@@ -41,6 +41,7 @@ static void ClayWidgets__DrawTreeRow(ClayWidgets_Context *ctx, Clay_ElementId id
     if (depth < 0) {
         depth = 0;
     }
+    bool classic = ClayWidgets__IsBeveled(ctx);
     uint16_t indent = (uint16_t)(ctx->theme.spacing.sm + depth * 18);
 
     CLAY(id, {
@@ -51,9 +52,9 @@ static void ClayWidgets__DrawTreeRow(ClayWidgets_Context *ctx, Clay_ElementId id
             .childAlignment = { .x = CLAY_ALIGN_X_LEFT, .y = CLAY_ALIGN_Y_CENTER },
             .layoutDirection = CLAY_LEFT_TO_RIGHT,
         },
-        .backgroundColor = (over || focused) ? ctx->theme.selectionColor : ClayWidgets__FadeToClear(ctx->theme.selectionColor),
+        .backgroundColor = classic ? ctx->theme.fieldColor : (over || focused) ? ctx->theme.selectionColor : ClayWidgets__FadeToClear(ctx->theme.selectionColor),
         .cornerRadius = CLAY_CORNER_RADIUS((float)ctx->theme.radiusSm),
-        .border = { .color = ctx->theme.focusRingColor, .width = { .left = (uint16_t)(focused ? 2 : 0) } },
+        .border = { .color = ctx->theme.focusRingColor, .width = { .left = (uint16_t)(focused && !classic ? 2 : 0) } },
         .transition = ClayWidgets__ColorTransition(ctx),
     }) {
         CLAY_AUTO_ID({
@@ -63,10 +64,44 @@ static void ClayWidgets__DrawTreeRow(ClayWidgets_Context *ctx, Clay_ElementId id
             },
         }) {
             if (twisty.length > 0 && twisty.chars) {
-                ClayWidgets__Text(ctx, twisty, (over || focused) ? ctx->theme.onSelectionColor : ctx->theme.textMutedColor);
+                if (classic) {
+                    CLAY_AUTO_ID({
+                        .layout = {
+                            .sizing = { .width = CLAY_SIZING_FIXED(9), .height = CLAY_SIZING_FIXED(9) },
+                            .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
+                        },
+                        .border = { .color = ctx->theme.borderColor, .width = CLAY_BORDER_ALL(1) },
+                    }) {
+                        CLAY_AUTO_ID({
+                            .layout = { .sizing = { .width = CLAY_SIZING_FIXED(5), .height = CLAY_SIZING_FIXED(1) } },
+                            .backgroundColor = ctx->theme.textColor,
+                        }) {
+                            if (twisty.chars[0] == '>') CLAY_AUTO_ID({
+                                .layout = { .sizing = { .width = CLAY_SIZING_FIXED(1), .height = CLAY_SIZING_FIXED(5) } },
+                                .backgroundColor = ctx->theme.textColor,
+                                .floating = {
+                                    .attachPoints = { .element = CLAY_ATTACH_POINT_CENTER_CENTER, .parent = CLAY_ATTACH_POINT_CENTER_CENTER },
+                                    .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
+                                    .attachTo = CLAY_ATTACH_TO_PARENT, .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT,
+                                },
+                            }) {}
+                        }
+                    }
+                } else {
+                    ClayWidgets__Text(ctx, twisty, (over || focused) ? ctx->theme.onSelectionColor : ctx->theme.textMutedColor);
+                }
             }
         }
-        ClayWidgets__TextLine(ctx, label, (over || focused) ? ctx->theme.onSelectionColor : ctx->theme.textColor);
+        if (classic) {
+            CLAY_AUTO_ID({
+                .layout = { .padding = { .left = 2, .right = 2 } },
+                .backgroundColor = focused ? ctx->theme.selectionColor : ctx->theme.fieldColor,
+            }) {
+                ClayWidgets__TextLine(ctx, label, focused ? ctx->theme.onSelectionColor : ctx->theme.textColor);
+            }
+        } else {
+            ClayWidgets__TextLine(ctx, label, (over || focused) ? ctx->theme.onSelectionColor : ctx->theme.textColor);
+        }
     }
 
 }

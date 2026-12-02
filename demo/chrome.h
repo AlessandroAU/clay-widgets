@@ -7,6 +7,22 @@
 namespace {
 
 static void DrawHeader(ClayWidgets_Context &ui, DemoState &s, bool compactLayout) {
+    if (s.themePreset == CLAY_WIDGETS_THEME_PRESET_WIN95) {
+        CLAY(CLAY_ID("Header"), {
+            .layout = {
+                .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIT(0) },
+                .padding = { .left = 4, .right = 4, .top = 2, .bottom = 2 },
+                .childAlignment = { .y = CLAY_ALIGN_Y_CENTER },
+            },
+            .backgroundColor = ui.modalCountPrev ? ui.theme.edgeShadowColor : ui.theme.accentColor,
+        }) {
+            CLAY_TEXT(CLAY_STRING("clay-widgets"), {
+                .textColor = ui.theme.onAccentColor,
+                .fontId = ui.theme.fontHeading, .fontSize = ui.theme.fontSizeBody,
+            });
+        }
+        return;
+    }
     CLAY(CLAY_ID("Header"), {
         .layout = {
             .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIT(0, 0) },
@@ -50,9 +66,7 @@ static void DrawMenuBar(ClayWidgets_Context &ui, DemoState &s) {
         .backgroundColor = ui.theme.surfaceAltColor,
         .cornerRadius = CLAY_CORNER_RADIUS((float)ui.theme.radiusSm),
     }) {
-        // A classic menu bar is a raised strip; on the flat themes this does
-        // nothing at all.
-        ClayWidgets_SetEdge(&ui, CLAY_ID("MenuBar"), CLAY_WIDGETS_EDGE_RAISED_THIN);
+
         if (ClayWidgets_BeginMenu(&ui, CLAY_ID("FileMenu"), CLAY_STRING("File"))) {
             if (ClayWidgets_MenuItem(&ui, CLAY_ID("MenuNewTask"), CLAY_STRING("New Sample Task"))) {
                 AddSampleTask(ui, s);
@@ -93,21 +107,41 @@ static void DrawMenuBar(ClayWidgets_Context &ui, DemoState &s) {
             }
             ClayWidgets_EndMenu(&ui);
         }
+        if (s.themePreset == CLAY_WIDGETS_THEME_PRESET_WIN95 && GetScreenWidth() >= 900) {
+            CLAY_AUTO_ID({ .layout = { .sizing = { .width = CLAY_SIZING_GROW(0) } } }) {}
+            CLAY_AUTO_ID({ .layout = { .sizing = { .width = CLAY_SIZING_FIXED(144) } } }) {
+                int32_t index = s.themePreset - 1;
+                if (ClayWidgets_Combo(&ui, CLAY_ID("ClassicTheme"), CLAY_STRING(""), kThemeNames, kThemeCount, &index)) {
+                    s.themePreset = index + 1;
+                    SetStatus(s, "Theme: %s", kThemeNames[index].chars);
+                }
+            }
+        }
     }
 }
 
 static void DrawNavBar(ClayWidgets_Context &ui, DemoState &s) {
+    ClayWidgets_TabOptions tabStyle = {};
+    if (ClayWidgets__IsBeveled(&ui)) tabStyle.style = CLAY_WIDGETS_TAB_STYLE_ATTACHED;
     CLAY(CLAY_ID("NavBar"), {
         .layout = {
             .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIT(0, 0) },
-            .childGap = 10,
+            .childGap = (uint16_t)(ClayWidgets__IsBeveled(&ui) ? 0 : 10),
+            .childAlignment = { .y = CLAY_ALIGN_Y_BOTTOM },
             .layoutDirection = CLAY_LEFT_TO_RIGHT,
         },
     }) {
-        ClayWidgets_Tab(&ui, CLAY_ID("NavDashboard"), CLAY_STRING("Dashboard"), kViewDashboard, &s.activeView, {});
-        ClayWidgets_Tab(&ui, CLAY_ID("NavTasks"), CLAY_STRING("Tasks"), kViewTasks, &s.activeView, {});
-        ClayWidgets_Tab(&ui, CLAY_ID("NavGallery"), CLAY_STRING("Gallery"), kViewGallery, &s.activeView, {});
-        ClayWidgets_Tab(&ui, CLAY_ID("NavSettings"), CLAY_STRING("Settings"), kViewSettings, &s.activeView, {});
+        ClayWidgets_Tab(&ui, CLAY_ID("NavDashboard"), CLAY_STRING("Dashboard"), kViewDashboard, &s.activeView, tabStyle);
+        ClayWidgets_Tab(&ui, CLAY_ID("NavTasks"), CLAY_STRING("Tasks"), kViewTasks, &s.activeView, tabStyle);
+        ClayWidgets_Tab(&ui, CLAY_ID("NavGallery"), CLAY_STRING("Gallery"), kViewGallery, &s.activeView, tabStyle);
+        ClayWidgets_Tab(&ui, CLAY_ID("NavSettings"), CLAY_STRING("Settings"), kViewSettings, &s.activeView, tabStyle);
+
+        if (tabStyle.style == CLAY_WIDGETS_TAB_STYLE_ATTACHED) {
+            CLAY_AUTO_ID({
+                .layout = { .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIXED(1) } },
+                .backgroundColor = ui.theme.edgeHighlightColor,
+            }) {}
+        }
 
         ClayWidgets_Tooltip(&ui, CLAY_ID("NavDashboard"), CLAY_STRING("Live stats, a data table and quick actions"), CLAY_WIDGETS_TOOLTIP_DELAY);
         ClayWidgets_Tooltip(&ui, CLAY_ID("NavTasks"), CLAY_STRING("A working to-do manager built from the kit"), CLAY_WIDGETS_TOOLTIP_DELAY);

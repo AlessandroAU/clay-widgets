@@ -216,7 +216,8 @@ bool ClayWidgets_Combo(
                 },
                 .backgroundColor = beveled ? ctx->theme.surfaceAltColor : CLAY__INIT(Clay_Color) { 0, 0, 0, 0 },
             }) {
-                ClayWidgets__Text(ctx, CLAY_STRING("v"), beveled ? ctx->theme.textColor : ctx->theme.textMutedColor);
+                if (beveled) ClayWidgets__Arrow(ctx->theme.textColor, true);
+                else ClayWidgets__Text(ctx, CLAY_STRING("v"), ctx->theme.textMutedColor);
             }
         }
 
@@ -228,7 +229,7 @@ bool ClayWidgets_Combo(
         panel.layout.sizing.height = CLAY_SIZING_FIT(0, maxDropdownHeight);
         // Reserve a gutter so items never sit under the floating scroll bar
         // when the list is long enough to scroll.
-        panel.layout.padding.right = (uint16_t)(mayScroll ? CLAY_WIDGETS_SCROLLBAR_WIDTH + ctx->theme.spacing.xs : 0);
+        panel.layout.padding.right = (uint16_t)(mayScroll ? ClayWidgets__ScrollBarWidth(ctx) + ctx->theme.spacing.xs : 0);
         panel.backgroundColor = beveled ? ctx->theme.fieldColor : ctx->theme.surfaceAltColor;
         panel.cornerRadius = dropdownRadius;
         panel.border = ClayWidgets__EdgeBorder(ctx, ctx->theme.focusRingColor, CLAY__INIT(Clay_BorderWidth) {

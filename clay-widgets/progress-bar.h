@@ -56,7 +56,9 @@ void ClayWidgets_ProgressBar(
             .cornerRadius = CLAY_CORNER_RADIUS((float)ctx->theme.radiusSm),
             .border = ClayWidgets__Border(ctx, ctx->theme.borderColor),
         }) {
-            CLAY_AUTO_ID({
+            Clay_ElementId fill = ClayWidgets__ChildId(id, CLAY_STRING("ProgressFill"), 0);
+            ClayWidgets__Decorate(ctx, fill, CLAY_WIDGETS_EDGE_NONE, CLAY_WIDGETS__DECOR_BLOCKS);
+            CLAY(fill, {
                 .layout = {
                     .sizing = { .width = CLAY_SIZING_PERCENT(t), .height = CLAY_SIZING_GROW(0) },
                 },

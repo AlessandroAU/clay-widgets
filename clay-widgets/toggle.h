@@ -18,6 +18,7 @@ bool ClayWidgets_Toggle(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String
     if (!ctx || !value) {
         return false;
     }
+    if (ClayWidgets__IsBeveled(ctx)) return ClayWidgets_Checkbox(ctx, id, text, value);
     bool disabled = ctx->disabledDepth > 0;
 
     ClayWidgets__Interaction interaction = ClayWidgets__InteractButton(ctx, id, id);

@@ -47,7 +47,7 @@ Clay_ElementId ClayWidgets_BeginScrollPanel(
     uint16_t childGap = options.childGap > 0 ? options.childGap : ctx->theme.spacing.md;
     // Reserve room for the floating scrollbar (its width plus a small gap) so
     // scrollable content never sits underneath it.
-    uint16_t scrollbarGutter = (uint16_t)(CLAY_WIDGETS_SCROLLBAR_WIDTH + ctx->theme.spacing.sm);
+    uint16_t scrollbarGutter = (uint16_t)(ClayWidgets__ScrollBarWidth(ctx) + ctx->theme.spacing.sm);
 
     // Outer surface: draws the background and provides the fade margin via padding.
     ClayWidgets__BeginElement(id, CLAY__INIT(Clay_ElementDeclaration) {

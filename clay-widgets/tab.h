@@ -94,7 +94,7 @@ bool ClayWidgets_Tab(
         CLAY(id, {
             .layout = {
                 .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIT(0, 0) },
-                .padding = { .left = ctx->theme.spacing.sm, .right = ctx->theme.spacing.lg, .top = ctx->theme.spacing.sm, .bottom = ctx->theme.spacing.sm },
+                .padding = { .left = ctx->theme.spacing.sm, .right = ctx->theme.spacing.lg, .top = (uint16_t)(ctx->theme.spacing.sm + (beveled && selected && style == CLAY_WIDGETS_TAB_STYLE_ATTACHED ? 2 : 0)), .bottom = ctx->theme.spacing.sm },
                 .childGap = ctx->theme.spacing.sm,
                 .childAlignment = { .x = CLAY_ALIGN_X_LEFT, .y = CLAY_ALIGN_Y_CENTER },
                 .layoutDirection = CLAY_LEFT_TO_RIGHT,
@@ -133,7 +133,8 @@ bool ClayWidgets_Tab(
             underlineWidth = 2;
         }
 
-        Clay_Color labelColor = ctx->theme.textMutedColor;
+        if (beveled && selected) ClayWidgets_SetEdge(ctx, id, CLAY_WIDGETS_EDGE_TAB);
+        Clay_Color labelColor = beveled ? ctx->theme.textColor : ctx->theme.textMutedColor;
         if (selected) {
             labelColor = beveled ? ctx->theme.textColor : ctx->theme.accentColor;
         } else if (over) {
@@ -143,7 +144,7 @@ bool ClayWidgets_Tab(
         CLAY(id, {
             .layout = {
                 .sizing = { .width = CLAY_SIZING_FIT(0, 0), .height = CLAY_SIZING_FIT(0, 0) },
-                .padding = { .left = ctx->theme.spacing.lg, .right = ctx->theme.spacing.lg, .top = ctx->theme.spacing.sm, .bottom = ctx->theme.spacing.sm },
+                .padding = { .left = ctx->theme.spacing.lg, .right = ctx->theme.spacing.lg, .top = (uint16_t)(ctx->theme.spacing.sm + (beveled && selected && style == CLAY_WIDGETS_TAB_STYLE_ATTACHED ? 2 : 0)), .bottom = ctx->theme.spacing.sm },
                 .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
             },
             .backgroundColor = background,
@@ -182,7 +183,7 @@ bool ClayWidgets_Tab(
     CLAY(id, {
         .layout = {
             .sizing = { .width = CLAY_SIZING_FIT(0, 0), .height = CLAY_SIZING_FIT(0, 0) },
-            .padding = { .left = ctx->theme.spacing.lg, .right = ctx->theme.spacing.lg, .top = ctx->theme.spacing.sm, .bottom = ctx->theme.spacing.sm },
+            .padding = { .left = ctx->theme.spacing.lg, .right = ctx->theme.spacing.lg, .top = (uint16_t)(ctx->theme.spacing.sm + (beveled && selected && style == CLAY_WIDGETS_TAB_STYLE_ATTACHED ? 2 : 0)), .bottom = ctx->theme.spacing.sm },
             .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
         },
         .backgroundColor = colors.background,

@@ -41,7 +41,8 @@ bool ClayWidgets_Radio(
     float dialSize = ClayWidgets__ControlSize(ctx);
     // The renderer snaps box edges to whole pixels, so the dot must sit a whole
     // pixel inset from the dial; a half-pixel inset rounds it off-centre.
-    float dotSize = dialSize - 2.0f * floorf(dialSize * 0.25f);
+    bool classic = ClayWidgets__IsBeveled(ctx);
+    float dotSize = dialSize - 2.0f * floorf(dialSize * (classic ? 0.35f : 0.25f));
 
     CLAY(id, {
         .layout = {
@@ -68,7 +69,7 @@ bool ClayWidgets_Radio(
                         .sizing = { .width = CLAY_SIZING_FIXED(dotSize), .height = CLAY_SIZING_FIXED(dotSize) },
                         .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
                     },
-                    .backgroundColor = ctx->theme.accentColor,
+                    .backgroundColor = classic ? ctx->theme.textColor : ctx->theme.accentColor,
                     .cornerRadius = CLAY_CORNER_RADIUS(dotSize * 0.5f),
                     .floating = {
                         .attachPoints = {

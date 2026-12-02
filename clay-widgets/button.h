@@ -43,7 +43,8 @@ bool ClayWidgets_Button(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String
     Clay_Color hover = ctx->theme.hoverColor;
     Clay_Color pressed = ctx->theme.pressedColor;
     Clay_Color textColor = ctx->theme.textColor;
-    if (options.variant == CLAY_WIDGETS_BUTTON_PRIMARY || options.variant == CLAY_WIDGETS_BUTTON_DANGER) {
+    bool classic = ClayWidgets__IsBeveled(ctx);
+    if (!classic && (options.variant == CLAY_WIDGETS_BUTTON_PRIMARY || options.variant == CLAY_WIDGETS_BUTTON_DANGER)) {
         base = options.variant == CLAY_WIDGETS_BUTTON_PRIMARY ? ctx->theme.accentColor : ctx->theme.dangerColor;
         hover = ClayWidgets__MixColor(base, CLAY__INIT(Clay_Color) {255, 255, 255, 255}, 0.12f);
         pressed = ClayWidgets__MixColor(base, CLAY__INIT(Clay_Color) {0, 0, 0, 255}, 0.15f);
@@ -61,13 +62,19 @@ bool ClayWidgets_Button(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String
     // down and right along with it - the classic "button goes in" cue. A
     // disabled button keeps its raised edge and greys out only the label.
     Clay_Padding padding = CLAY_PADDING_ALL(ctx->theme.spacing.md);
-    if (interaction.active && ClayWidgets__IsBeveled(ctx) && padding.right > 0 && padding.bottom > 0) {
+    if (classic) {
+        padding.left = padding.right = options.sizing.width.type == CLAY__SIZING_TYPE_FIXED ? 1 : ctx->theme.spacing.lg;
+        padding.top = padding.bottom = options.sizing.height.type == CLAY__SIZING_TYPE_FIXED ? 1 : 4;
+    }
+    if (interaction.active && classic && padding.right > 0 && padding.bottom > 0) {
         padding.left = (uint16_t)(padding.left + 1);
         padding.top = (uint16_t)(padding.top + 1);
         padding.right = (uint16_t)(padding.right - 1);
         padding.bottom = (uint16_t)(padding.bottom - 1);
     }
-    ClayWidgets_SetEdge(ctx, id, interaction.active ? CLAY_WIDGETS_EDGE_SUNKEN : CLAY_WIDGETS_EDGE_RAISED);
+    ClayWidgets_Edge edge = options.variant == CLAY_WIDGETS_BUTTON_PRIMARY && !disabled
+        ? CLAY_WIDGETS_EDGE_DEFAULT_BUTTON : CLAY_WIDGETS_EDGE_RAISED;
+    ClayWidgets_SetEdge(ctx, id, interaction.active ? CLAY_WIDGETS_EDGE_SUNKEN : edge);
     if (interaction.focused) {
         ClayWidgets__FocusRect(ctx, id);
     }

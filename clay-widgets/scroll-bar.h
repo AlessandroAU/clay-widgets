@@ -33,6 +33,38 @@ void ClayWidgets_ScrollBar(
     ClayWidgets__ScrollBarAt(ctx, scrollContainerId, 3.0f, false);
 }
 
+static void ClayWidgets__ScrollArrow(ClayWidgets_Context *ctx, Clay_ElementId id, bool down, float height,
+    Clay_ScrollContainerData scrollData, float scrollableHeight) {
+    bool over = ClayWidgets__Hovered(ctx, id);
+    ClayWidgets__KeepPointerCapture(ctx, id);
+    if (over && ctx->input.pointerPressed) ClayWidgets__CapturePointer(ctx, id.id);
+    bool held = over && ctx->activeId == id.id && ctx->input.pointerDown;
+    if (held) {
+        // Move on press, then repeat after the initial hold delay.
+        float *delay = (float *)ClayWidgets_GetState(ctx, id.id, sizeof(float));
+        bool step = ctx->input.pointerPressed;
+        if (delay) {
+            if (step) *delay = 0.4f;
+            else if ((*delay -= ctx->input.deltaTime) <= 0) { step = true; *delay = 0.06f; }
+        }
+        if (step) {
+            float delta = (down ? -1.0f : 1.0f) * ctx->theme.fontSizeBody;
+            scrollData.scrollPosition->y = ClayWidgets__Clamp(scrollData.scrollPosition->y + delta, -scrollableHeight, 0);
+        }
+    }
+    ClayWidgets__ConsumeClick(ctx, over && ctx->releasedActiveId == id.id);
+    ClayWidgets_SetEdge(ctx, id, held ? CLAY_WIDGETS_EDGE_SUNKEN : CLAY_WIDGETS_EDGE_RAISED);
+    CLAY(id, {
+        .layout = {
+            .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIXED(height) },
+            .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
+        },
+        .backgroundColor = ctx->theme.surfaceAltColor,
+    }) {
+        ClayWidgets__Arrow(ctx->theme.textColor, down);
+    }
+}
+
 static void ClayWidgets__ScrollBarAt(
     ClayWidgets_Context *ctx,
     Clay_ElementId scrollContainerId,
@@ -60,9 +92,11 @@ static void ClayWidgets__ScrollBarAt(
         return;
     }
 
-    const float trackWidth = (float)CLAY_WIDGETS_SCROLLBAR_WIDTH + (tableColumn ? 4 : 0);
-    const float trackPadding = 1.0f;
-    float trackInnerHeight = containerHeight - trackPadding * 2.0f;
+    bool classic = ClayWidgets__IsBeveled(ctx);
+    const float trackWidth = (float)ClayWidgets__ScrollBarWidth(ctx) + (tableColumn && !classic ? 4 : 0);
+    const float trackPadding = classic ? 0.0f : 1.0f;
+    float arrowHeight = classic && containerHeight >= 2 * trackWidth + 10 ? trackWidth : 0;
+    float trackInnerHeight = containerHeight - (trackPadding + arrowHeight) * 2.0f;
     if (trackInnerHeight <= 1.0f) {
         return;
     }
@@ -123,7 +157,7 @@ static void ClayWidgets__ScrollBarAt(
                 .width = CLAY_SIZING_FIXED(trackWidth),
                 .height = CLAY_SIZING_FIXED(containerHeight),
             },
-            .padding = { .left = (uint16_t)(tableColumn ? 3 : 1), .right = (uint16_t)(tableColumn ? 3 : 1),
+            .padding = { .left = (uint16_t)(classic ? 0 : tableColumn ? 3 : 1), .right = (uint16_t)(classic ? 0 : tableColumn ? 3 : 1),
                 .top = (uint16_t)trackPadding, .bottom = (uint16_t)trackPadding },
             .childGap = 0,
             .layoutDirection = CLAY_TOP_TO_BOTTOM,
@@ -154,6 +188,10 @@ static void ClayWidgets__ScrollBarAt(
             (uint16_t)(tableColumn ? 0 : 1), (uint16_t)(tableColumn ? 0 : 1),
             1, (uint16_t)(tableColumn ? 0 : 1), 0 }),
     }) {
+        if (arrowHeight > 0) {
+            ClayWidgets__ScrollArrow(ctx, ClayWidgets__ChildId(scrollBarTrackId, CLAY_STRING("Arrow"), 0),
+                false, arrowHeight, scrollData, scrollableHeight);
+        }
         if (scrollBarY > 0.0f) {
             CLAY_AUTO_ID({
                 .layout = {
@@ -180,6 +218,11 @@ static void ClayWidgets__ScrollBarAt(
                 : (draggingThumb ? ctx->theme.accentColor : (overThumb ? ctx->theme.accentMutedColor : ctx->theme.borderColor)),
             .cornerRadius = CLAY_CORNER_RADIUS(ctx->theme.radiusSm > 0 ? 3.0f : 0.0f),
         }) {}
+        if (arrowHeight > 0) {
+            CLAY_AUTO_ID({ .layout = { .sizing = { .height = CLAY_SIZING_GROW(0) } } }) {}
+            ClayWidgets__ScrollArrow(ctx, ClayWidgets__ChildId(scrollBarTrackId, CLAY_STRING("Arrow"), 1),
+                true, arrowHeight, scrollData, scrollableHeight);
+        }
     }
 }
 

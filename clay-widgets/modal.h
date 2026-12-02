@@ -205,7 +205,7 @@ bool ClayWidgets_BeginModal(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_St
         // plus the button's own padding); left to fit, the lone narrow X
         // glyph would produce a tall rectangle.
         float closeSize = beveled
-            ? (float)ctx->theme.fontSizeBody + 8.0f
+            ? (float)ctx->theme.fontSizeBody + 2.0f
             : (float)ctx->theme.fontSizeBody + 2.0f * (float)ctx->theme.spacing.md;
         ClayWidgets_ButtonOptions closeOptions = {
             CLAY_WIDGETS_BUTTON_DEFAULT,
@@ -232,7 +232,7 @@ bool ClayWidgets_BeginModal(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_St
         CLAY__INIT(Clay_ElementDeclaration) {
             .layout = {
                 .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIT(0, 0) },
-                .padding = { bodyInset, (uint16_t)(bodyInset + CLAY_WIDGETS_SCROLLBAR_WIDTH + ctx->theme.spacing.sm), bodyInset, bodyInset },
+                .padding = { bodyInset, (uint16_t)(bodyInset + ClayWidgets__ScrollBarWidth(ctx) + ctx->theme.spacing.sm), bodyInset, bodyInset },
                 .childGap = ctx->theme.spacing.md,
                 .layoutDirection = CLAY_TOP_TO_BOTTOM,
             },

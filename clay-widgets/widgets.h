@@ -248,6 +248,10 @@ typedef enum ClayWidgets_Edge {
     CLAY_WIDGETS_EDGE_RAISED_THIN, // 1px raised: chips, badges, small dividers
     CLAY_WIDGETS_EDGE_SUNKEN_THIN, // 1px etched: group boxes, separators, troughs
     CLAY_WIDGETS_EDGE_FRAME,       // 1px hard outline in edgeDarkColor: tooltips, popup frames
+    CLAY_WIDGETS_EDGE_TAB,            // selected notebook tab joins the page at the bottom
+    CLAY_WIDGETS_EDGE_TAB_PAGE,       // page framed on three sides below a notebook tab strip
+    CLAY_WIDGETS_EDGE_GROUP,          // etched frame with a caption on its top line
+    CLAY_WIDGETS_EDGE_DEFAULT_BUTTON, // raised button with a black outer frame
 } ClayWidgets_Edge;
 
 typedef struct ClayWidgets_Spacing {

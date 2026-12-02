@@ -43,7 +43,24 @@ static void ClayWidgets__CheckMark(ClayWidgets_Context *ctx, Clay_ElementId id, 
         .cornerRadius = CLAY_CORNER_RADIUS((float)ctx->theme.radiusSm),
         .border = ClayWidgets__Border(ctx, border),
     }) {
-        if (on) {
+        if (on && ClayWidgets__IsBeveled(ctx)) {
+            // Seven one-pixel columns form the tick at the native 13px size.
+            float pixel = fmaxf(1.0f, floorf(size / 10.0f));
+            static const uint8_t top[] = {2, 3, 4, 3, 2, 1, 0};
+            for (int i = 0; i < 7; ++i) {
+                CLAY_AUTO_ID({
+                    .layout = {
+                        .sizing = { .width = CLAY_SIZING_FIXED(pixel), .height = CLAY_SIZING_FIXED(7 * pixel) },
+                        .padding = { .top = (uint16_t)(top[i] * pixel) },
+                    },
+                }) {
+                    CLAY_AUTO_ID({
+                        .layout = { .sizing = { .width = CLAY_SIZING_FIXED(pixel), .height = CLAY_SIZING_FIXED(3 * pixel) } },
+                        .backgroundColor = mark,
+                    }) {}
+                }
+            }
+        } else if (on) {
             Clay_TextElementConfig tick = ClayWidgets__BodyText(ctx, mark);
             // Fills the box the way a tick does, at any box size.
             tick.fontSize = (uint16_t)(size * 0.7f);

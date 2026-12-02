@@ -192,7 +192,17 @@ void ClayWidgets_SetShadow(ClayWidgets_Context *ctx, Clay_ElementId id);
 
 `ClayWidgets_Edge` is `NONE`, `RAISED` and `SUNKEN` (the 2px control edges),
 `RAISED_THIN` / `SUNKEN_THIN` (1px, for strips and etched grooves) and `FRAME`
-(a 1px hard outline). The element must paint a background - the edge is anchored
+(a 1px hard outline). `GROUP` draws an etched frame with room for a caption,
+`TAB` leaves the bottom edge open, `TAB_PAGE` frames the page below it, and
+`DEFAULT_BUTTON` adds an outer outline.
+
+The Win95 preset uses a 14-pixel text line and compact field and checkbox
+metrics. The demo supplies embedded regular and bold bitmap-style faces through
+`fontBody` and `fontHeading`. Applications can assign their own font IDs.
+Classic progress bars draw separated blocks, toggles use checkboxes, and modal
+dialogs leave the owner visible with its inactive title color in the demo.
+
+The element must paint a background - the edge is anchored
 to its background rectangle - and `CLAY_WIDGETS_MAX_DECORATIONS` (512) caps how
 many elements can be tagged in one frame.
 

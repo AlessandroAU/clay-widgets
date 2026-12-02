@@ -67,7 +67,7 @@ static void DrawFloatingLayers(ClayWidgets_Context &ui, DemoState &s) {
         } else {
             ClayWidgets_Label(&ui, CLAY_STRING("There is no task to delete."));
         }
-        MutedLabel(ui, CLAY_STRING("The scrim dims and blocks everything behind this dialog until it is dismissed."));
+        MutedLabel(ui, CLAY_STRING("Press Escape to cancel."));
 
         CLAY(CLAY_ID("ModalButtonRow"), {
             .layout = {

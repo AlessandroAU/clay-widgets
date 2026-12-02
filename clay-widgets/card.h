@@ -35,13 +35,14 @@ void ClayWidgets_BeginCard(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Str
         width = CLAY_SIZING_GROW(0);
     }
 
-    // A card is the panel a classic dialog groups its controls on: raised out
-    // of the window surface rather than outlined on it.
-    ClayWidgets_SetEdge(ctx, id, CLAY_WIDGETS_EDGE_RAISED);
+    bool caption = ClayWidgets__IsBeveled(ctx) && title.length > 0 && title.chars;
+    Clay_Padding padding = CLAY_PADDING_ALL(ctx->theme.spacing.lg);
+    if (caption) padding.top = 0;
+    ClayWidgets_SetEdge(ctx, id, caption ? CLAY_WIDGETS_EDGE_GROUP : CLAY_WIDGETS_EDGE_RAISED);
     ClayWidgets__BeginElement(id, CLAY__INIT(Clay_ElementDeclaration) {
         .layout = {
             .sizing = { .width = width, .height = options.height },
-            .padding = CLAY_PADDING_ALL(ctx->theme.spacing.lg),
+            .padding = padding,
             .childGap = ctx->theme.spacing.md,
             .layoutDirection = CLAY_TOP_TO_BOTTOM,
         },
@@ -50,7 +51,14 @@ void ClayWidgets_BeginCard(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Str
         .border = ClayWidgets__Border(ctx, ctx->theme.borderColor),
     });
 
-    if (title.length > 0 && title.chars) {
+    if (caption) {
+        CLAY_AUTO_ID({
+            .layout = { .padding = { .left = 3, .right = 3 } },
+            .backgroundColor = ctx->theme.surfaceAltColor,
+        }) {
+            ClayWidgets__Text(ctx, title, ctx->theme.textColor);
+        }
+    } else if (title.length > 0 && title.chars) {
         // A section header: the heading font at a size between body and page
         // heading, followed by a divider that separates it from the body.
         CLAY_TEXT(title, {
