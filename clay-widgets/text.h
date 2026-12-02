@@ -15,11 +15,7 @@ void ClayWidgets_Label(ClayWidgets_Context *ctx, Clay_String text) {
     if (!ctx) {
         return;
     }
-    CLAY_TEXT(text, {
-        .textColor = ctx->theme.textColor,
-        .fontId = ctx->theme.fontBody,
-        .fontSize = ctx->theme.fontSizeBody,
-    });
+    ClayWidgets__Text(ctx, text, ctx->theme.textColor);
 }
 
 void ClayWidgets_Heading(ClayWidgets_Context *ctx, Clay_String text) {

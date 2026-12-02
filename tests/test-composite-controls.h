@@ -23,10 +23,7 @@ static void TestCustomTableCells() {
         }};
     auto draw = [&] {
         tasks.draws = 0;
-        ClayWidgets_DataTableEx(&ui, table, columns, 2, 64,
-            [](int32_t, int32_t, void *) { return CLAY_STRING("Task"); },
-            [](int32_t a, int32_t b, int32_t, void *) { return b - a; },
-            &tasks, order, selection, &state, options, cells);
+        ClayWidgets_DataTable(&ui, table, columns, 2, 64, [](int32_t, int32_t, void *) { return CLAY_STRING("Task"); }, [](int32_t a, int32_t b, int32_t, void *) { return b - a; }, &tasks, order, selection, &state, options, cells);
     };
     Frame(MakeInput(), draw);
     ClayWidgets_RequestFocus(&ui, ClayWidgets__ChildId(table, CLAY_STRING("TableHeader"), 0));
@@ -78,10 +75,10 @@ static void TestKeyboardTreeView() {
     }, &nodes);
     auto draw = [&] {
         nodes.clear();
-        if (disabled) ClayWidgets_BeginDisabled(&ui);
+        ClayWidgets_BeginDisabled(&ui, disabled);
         activated = ClayWidgets_TreeView(&ui, tree, CLAY_STRING("Files"), roots, 2, &current);
-        if (disabled) ClayWidgets_EndDisabled(&ui);
-        ClayWidgets_Button(&ui, after, CLAY_STRING("Next"));
+        ClayWidgets_EndDisabled(&ui);
+        ClayWidgets_Button(&ui, after, CLAY_STRING("Next"), {});
     };
     auto key = [&](bool ClayWidgets_Input::*field) {
         auto input = MakeInput(); input.*field = true; Frame(input, draw);
@@ -134,10 +131,10 @@ static void TestSharedActions() {
         ClayWidgets_ActionButton(&ui, button, &action, {});
         if (showMenu && ClayWidgets_BeginMenu(&ui, menu, CLAY_STRING("File"))) {
             ClayWidgets_ActionMenuItem(&ui, CLAY_ID("ActionItem"), &action);
-            ClayWidgets_EndMenu(&ui, menu);
+            ClayWidgets_EndMenu(&ui);
         }
         auto modal = CLAY_ID("ActionModal");
-        if (ClayWidgets_BeginModal(&ui, modal, CLAY_STRING("Confirm"), &modalOpen)) ClayWidgets_EndModal(&ui, modal);
+        if (ClayWidgets_BeginModal(&ui, modal, CLAY_STRING("Confirm"), &modalOpen, {})) ClayWidgets_EndModal(&ui);
         ClayWidgets_ActionShortcut(&ui, &action);
         CHECK(!ClayWidgets_ActionShortcut(&ui, &action)); // first match consumes the press
     };
@@ -158,23 +155,23 @@ static void TestSharedActions() {
     action.disabled = false;
     ClayWidgets_RequestFocus(&ui, menu);
     Frame(enter, draw);
-    CHECK(ui.openMenuId == menu.id);
+    CHECK(ui.openPopupId == menu.id);
     Frame(del, draw); CHECK(calls == 2);
-    Frame(enter, draw); CHECK(calls == 3 && !ui.openMenuId);
+    Frame(enter, draw); CHECK(calls == 3 && !ui.openPopupId);
     action.disabled = true;
     ClayWidgets_RequestFocus(&ui, menu);
     Frame(enter, draw);
     auto itemBox = Clay_GetElementData(CLAY_ID("ActionItem")).boundingBox;
     Frame(PressAt(itemBox.x + 4, itemBox.y + 4), draw);
     Frame(ReleaseAt(itemBox.x + 4, itemBox.y + 4), draw);
-    CHECK(calls == 3 && ui.openMenuId == menu.id);
+    CHECK(calls == 3 && ui.openPopupId == menu.id);
     auto escape = MakeInput(); escape.keyEscape = true;
     Frame(escape, draw);
     action.disabled = false;
     modalOpen = true; Frame(del, draw); CHECK(calls == 3);
     Frame(escape, draw);
     ClayWidgets_RequestFocus(&ui, menu);
-    Frame(enter, draw); CHECK(ui.openMenuId == menu.id);
+    Frame(enter, draw); CHECK(ui.openPopupId == menu.id);
     showMenu = false;
     Frame(del, draw); CHECK(calls == 4);
     action.shortcut.shift = true;

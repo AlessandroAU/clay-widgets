@@ -36,47 +36,24 @@ bool ClayWidgets_ListBox(
         return false;
     }
 
-    bool over = Clay_PointerOver(id);
-    if (over) {
-        ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
-    }
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, over);
-    bool changed = false;
+    bool focused = ClayWidgets__RegisterFocusable(ctx, id, ClayWidgets__Hovered(ctx, id));
     int32_t initial = *selectedIndex;
-    *selectedIndex = ClayWidgets__MaxI32(-1,ClayWidgets__MinI32(*selectedIndex,itemCount-1));
+    *selectedIndex = ClayWidgets__MaxI32(-1, ClayWidgets__MinI32(*selectedIndex, itemCount - 1));
 
-    // Keyboard selection when focused.
     if (focused) {
-        if (ctx->input.keyHome) *selectedIndex = 0;
-        if (ctx->input.keyEnd) *selectedIndex = itemCount - 1;
-        if (ClayWidgets__TypeAhead(ctx, id.id)) {
-            for (int32_t i = 0; i < itemCount; ++i) {
-                int32_t n = ((*selectedIndex < 0 ? 0 : *selectedIndex) + i) % itemCount;
-                if (ClayWidgets__PrefixMatches(items[n], ctx->typeAhead, ctx->typeAheadLength)) { *selectedIndex = n; break; }
-            }
-        }
-        if (ctx->input.keyDown) {
-            int32_t next = (*selectedIndex < 0) ? 0 : ClayWidgets__MinI32(*selectedIndex + 1, itemCount - 1);
-            if (next != *selectedIndex) { *selectedIndex = next; changed = true; }
-        }
-        if (ctx->input.keyUp) {
-            int32_t next = (*selectedIndex < 0) ? 0 : ClayWidgets__MaxI32(*selectedIndex - 1, 0);
-            if (next != *selectedIndex) { *selectedIndex = next; changed = true; }
-        }
+        ClayWidgets__NavigateIndex(ctx, id.id, itemCount, selectedIndex, 0, ClayWidgets__ArrayItemText, (void *)items);
     }
-    changed = changed || initial != *selectedIndex;
-    if (changed && ctx->scrollPanelDepth > 0 && ctx->scrollPanelDepth <= CLAY_WIDGETS_MAX_SCROLL_NESTING) {
-        Clay_ElementId panel = {0}; panel.id = ctx->scrollPanelStack[ctx->scrollPanelDepth - 1];
-        ClayWidgets__ScrollIntoView(ctx, ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsListBoxItem"), *selectedIndex), panel);
+    if (initial != *selectedIndex) {
+        ClayWidgets__Reveal(ctx, ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsListBoxItem"), *selectedIndex));
     }
 
     // Resolve row clicks before laying out so the new selection paints this frame.
     for (int32_t i = 0; i < itemCount; i++) {
-        Clay_ElementId rowId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsListBoxItem"), i);
-        if (ClayWidgets__ConsumeClick(ctx, Clay_PointerOver(rowId))) {
-            if (*selectedIndex != i) { *selectedIndex = i; changed = true; }
+        if (ClayWidgets__InteractRow(ctx, ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsListBoxItem"), i)).clicked) {
+            *selectedIndex = i;
         }
     }
+    bool changed = initial != *selectedIndex;
 
     // The list is a white well like an entry field; its rows are the highlight
     // bar, so they lose the gap and rounding that separate them on flat themes.
@@ -96,17 +73,7 @@ bool ClayWidgets_ListBox(
     }) {
         for (int32_t i = 0; i < itemCount; i++) {
             Clay_ElementId rowId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsListBoxItem"), i);
-            bool rowOver = Clay_PointerOver(rowId);
-            bool selected = (i == *selectedIndex);
-
-            Clay_Color rowBg = ClayWidgets__FadeToClear(ctx->theme.selectionColor);
-            Clay_Color rowText = ctx->theme.textColor;
-            if (selected) {
-                rowBg = ctx->theme.accentMutedColor;
-            } else if (rowOver) {
-                rowBg = ctx->theme.selectionColor;
-                rowText = ctx->theme.onSelectionColor;
-            }
+            ClayWidgets__RowColors colors = ClayWidgets__RowColorsFor(ctx, i == *selectedIndex, ClayWidgets__Hovered(ctx, rowId));
 
             // The first and last rows sit on the box's rounded corners; inset by
             // the box's own padding, the arc they have to follow is that much
@@ -136,16 +103,11 @@ bool ClayWidgets_ListBox(
                     },
                     .childAlignment = { .x = CLAY_ALIGN_X_LEFT, .y = CLAY_ALIGN_Y_CENTER },
                 },
-                .backgroundColor = rowBg,
+                .backgroundColor = colors.background,
                 .cornerRadius = rowRadius,
                 .transition = ClayWidgets__ColorTransition(ctx),
             }) {
-                CLAY_TEXT(items[i], {
-                    .textColor = rowText,
-                    .fontId = ctx->theme.fontBody,
-                    .fontSize = ctx->theme.fontSizeBody,
-                    .wrapMode = CLAY_TEXT_WRAP_NONE,
-                });
+                ClayWidgets__TextLine(ctx, items[i], colors.text);
             }
         }
     }

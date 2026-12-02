@@ -10,7 +10,7 @@ static void DrawSettingsView(ClayWidgets_Context &ui, DemoState &s) {
     ClayWidgets_BeginScrollPanel(&ui, CLAY_ID("SettingsPanel"),
         ClayWidgets_ScrollPanelOptions{ CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0), 0, 0, ui.theme.spacing.md });
     {
-        ClayWidgets_BeginCard(&ui, CLAY_ID("AppearanceCard"), CLAY_STRING("Appearance"));
+        ClayWidgets_BeginCard(&ui, CLAY_ID("AppearanceCard"), CLAY_STRING("Appearance"), {});
         {
             ClayWidgets_Label(&ui, CLAY_STRING("Theme preset"));
             ClayWidgets_Radio(&ui, CLAY_ID("ThemeSlate"), CLAY_STRING("Slate"), CLAY_WIDGETS_THEME_PRESET_SLATE, &s.themePreset);
@@ -37,9 +37,9 @@ static void DrawSettingsView(ClayWidgets_Context &ui, DemoState &s) {
             ClayWidgets_Toggle(&ui, CLAY_ID("AnimToggle"), CLAY_STRING("Animate hover and state changes"), &s.animationsOn);
             MutedLabel(ui, CLAY_STRING("Also forced off by the --no-anim screenshot flag (reduce-motion support)."));
         }
-        ClayWidgets_EndCard(&ui, CLAY_ID("AppearanceCard"));
+        ClayWidgets_EndCard(&ui);
 
-        ClayWidgets_BeginCard(&ui, CLAY_ID("BehaviorCard"), CLAY_STRING("Behavior"));
+        ClayWidgets_BeginCard(&ui, CLAY_ID("BehaviorCard"), CLAY_STRING("Behavior"), {});
         {
             if (ClayWidgets_Checkbox(&ui, CLAY_ID("NotificationsCheck"), CLAY_STRING("Show toast notifications"), &s.notifications)) {
                 SetStatus(s, s.notifications ? "Notifications enabled" : "Notifications disabled");
@@ -50,12 +50,12 @@ static void DrawSettingsView(ClayWidgets_Context &ui, DemoState &s) {
             if (ClayWidgets_BeginCollapsible(&ui, CLAY_ID("AdvancedSection"), CLAY_STRING("Advanced options"), &s.showAdvanced)) {
                 ClayWidgets_Checkbox(&ui, CLAY_ID("VerboseCheck"), CLAY_STRING("Verbose logging"), &s.verboseLogging);
                 ClayWidgets_Checkbox(&ui, CLAY_ID("GpuCheck"), CLAY_STRING("Experimental GPU path"), &s.experimentalGpu);
-                ClayWidgets_EndCollapsible(&ui, CLAY_ID("AdvancedSection"));
+                ClayWidgets_EndCollapsible(&ui);
             }
         }
-        ClayWidgets_EndCard(&ui, CLAY_ID("BehaviorCard"));
+        ClayWidgets_EndCard(&ui);
 
-        ClayWidgets_BeginCard(&ui, CLAY_ID("DiagnosticsCard"), CLAY_STRING("Diagnostics"));
+        ClayWidgets_BeginCard(&ui, CLAY_ID("DiagnosticsCard"), CLAY_STRING("Diagnostics"), {});
         {
             ClayWidgets_Label(&ui, FormatString(s, "Screen: %d x %d", GetScreenWidth(), GetScreenHeight()));
             ClayWidgets_Label(&ui, FormatString(s, "Pointer: %.0f, %.0f", ui.input.mouseX, ui.input.mouseY));
@@ -68,15 +68,14 @@ static void DrawSettingsView(ClayWidgets_Context &ui, DemoState &s) {
             ClayWidgets_Label(&ui, FormatString(s, "Animations: %s", ui.animationsEnabled ? "on" : "off"));
 
             ClayWidgets_Separator(&ui);
-            if (ClayWidgets_ButtonEx(&ui, CLAY_ID("ResetDemoButton"), CLAY_STRING("Reset Demo State"),
-                    ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_DANGER, false})) {
+            if (ClayWidgets_Button(&ui, CLAY_ID("ResetDemoButton"), CLAY_STRING("Reset Demo State"), ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_DANGER, false})) {
                 s.pendingReset = true;
                 Notify(ui, s, CLAY_STRING("Demo reset"), CLAY_WIDGETS_BADGE_NEUTRAL, 2.5f);
             }
         }
-        ClayWidgets_EndCard(&ui, CLAY_ID("DiagnosticsCard"));
+        ClayWidgets_EndCard(&ui);
 
-        ClayWidgets_BeginCard(&ui, CLAY_ID("AboutCard"), CLAY_STRING("About"));
+        ClayWidgets_BeginCard(&ui, CLAY_ID("AboutCard"), CLAY_STRING("About"), {});
         {
             ClayWidgets_Label(&ui, CLAY_STRING(
                 "clay-widgets demo - a single-file example application for the clay-widgets immediate-mode UI kit.\n"
@@ -84,9 +83,9 @@ static void DrawSettingsView(ClayWidgets_Context &ui, DemoState &s) {
                 "Bring your own renderer: the widgets only emit Clay render commands. This build draws them with raylib "
                 "and compiles unchanged to WebAssembly."));
         }
-        ClayWidgets_EndCard(&ui, CLAY_ID("AboutCard"));
+        ClayWidgets_EndCard(&ui);
     }
-    ClayWidgets_EndScrollPanel(&ui, CLAY_ID("SettingsPanel"));
+    ClayWidgets_EndScrollPanel(&ui);
 }
 
 } // namespace

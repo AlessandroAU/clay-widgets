@@ -119,11 +119,16 @@ those of every control above, are documented in
 - Combo dropdowns cap their height and scroll long item lists, open upward
   when there is no room below the trigger, and keep the keyboard highlight
   scrolled into view.
+- A combo dropdown, a menu-bar menu and a context menu are all popups, and
+  only one popup is open at a time: opening one closes any other. `Escape`
+  closes the open popup before it can close a modal.
 - Open modals trap keyboard focus: `Tab` cycles the dialog's own controls and
   `Enter` cannot activate anything behind the scrim.
-- Widgets accepting an options struct (button, slider, stepper, text input)
-  plus checkbox and toggle support a `disabled` state: inert, muted, skipped
-  by focus traversal.
+- Widgets with a `disabled` option (button, slider, stepper, text input, ...)
+  support a disabled state: inert, muted, no hover styling, skipped by focus
+  traversal. `ClayWidgets_BeginDisabled(ctx, true)` / `ClayWidgets_EndDisabled(ctx)`
+  put anything declared between them in the same state - that is how a
+  checkbox or toggle, which take no options, is disabled.
 
 ## Animations
 
@@ -143,11 +148,12 @@ usual. Two kinds are used:
 Some effects aren't a property of a single element and so can't be a Clay
 transition - the toggle knob *sliding* across its track is the canonical case.
 For these the library keeps a small per-widget eased scalar keyed by element id
-(`ClayWidgets__AnimTo`), advanced each frame with frame-rate-independent
-exponential smoothing. The toggle drives that 0..1 value into its knob position;
-`animationsEnabled` and reduce-motion apply here too (the value snaps to its
-target). This is the pattern to reuse for future motion like an accordion's
-height or a tab underline.
+(`ClayWidgets__AnimTo`), stored in the widget state pool and advanced each frame
+with frame-rate-independent exponential smoothing. The toggle drives that 0..1
+value into its knob position; `animationsEnabled` and reduce-motion apply here
+too (the value snaps to its target, as it does when the state pool is full).
+This is the pattern to reuse for future motion like an accordion's height or a
+tab underline.
 
 Notes and knobs:
 
@@ -398,14 +404,16 @@ whole test suite against it, and uploads it as the
 - `clay-widgets/widgets.h` includes `clay.h` and the sibling split headers, so the Makefile adds `subprojects/clay` to include paths.
 - Text input expects UTF-8 bytes from the platform layer. `demo/main.cpp` converts raylib codepoints to UTF-8 bytes each frame.
 - Clipboard support is injected: pass your platform's get/set functions to
-  `ClayWidgets_SetClipboardFunctions` (the demo wires raylib's). Without them,
-  the clipboard keys are ignored.
+  `ClayWidgets_SetClipboardFunctions` (the demo wires raylib's). The set
+  function returns `bool` - false when the platform write failed. Without the
+  functions, the clipboard keys are ignored.
 - Exceeding a compile-time cap at runtime (scratch strings for stepper/slider
-  values, focus order, table columns) is reported through the handler set with
-  `ClayWidgets_SetErrorHandler`; with no handler, a debug build prints and
-  aborts (`CLAY_WIDGETS_ASSERT`), and a release build stays silent. The caps
-  are tunable defines (`CLAY_WIDGETS_TEXT_SCRATCH_COUNT`,
-  `CLAY_WIDGETS_MAX_FOCUSABLES`, `CLAY_WIDGETS_MAX_TOASTS`, ...).
+  values, focus order, table columns, the widget state pool) is reported
+  through the handler set with `ClayWidgets_SetErrorHandler`; with no handler,
+  a debug build prints and aborts (`CLAY_WIDGETS_ASSERT`), and a release build
+  stays silent. The caps are tunable defines (`CLAY_WIDGETS_TEXT_SCRATCH_COUNT`,
+  `CLAY_WIDGETS_MAX_FOCUSABLES`, `CLAY_WIDGETS_MAX_TABLE_COLUMNS`,
+  `CLAY_WIDGETS_MAX_STATE_SLOTS`, `CLAY_WIDGETS_MAX_TOASTS`, ...).
 - Keep widget IDs stable across frames for consistent interaction behavior.
 - Image tint transport: this Clay build emits a stray RECTANGLE whenever an
   element's `backgroundColor` alpha is non-zero, so `image.h` sends the icon

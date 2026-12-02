@@ -8,8 +8,9 @@
 typedef struct ClayWidgets_SplitOptions { Clay_Sizing sizing; bool vertical; float minFirst, minSecond; } ClayWidgets_SplitOptions;
 // Begin opens pane one; Next closes it and opens pane two; End closes the pair.
 // ratio is the fraction of the container occupied by pane one. IDs must be stable.
+// Call Next and End only when Begin returns true.
 bool ClayWidgets_BeginSplit(ClayWidgets_Context *ctx, Clay_ElementId id, float *ratio, ClayWidgets_SplitOptions options);
-void ClayWidgets_NextSplit(ClayWidgets_Context *ctx, Clay_ElementId id, bool vertical);
+void ClayWidgets_NextSplit(ClayWidgets_Context *ctx);
 void ClayWidgets_EndSplit(ClayWidgets_Context *ctx);
 typedef struct ClayWidgets_ResizableOptions { float minWidth, minHeight, maxWidth, maxHeight; } ClayWidgets_ResizableOptions;
 bool ClayWidgets_BeginResizablePanel(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Dimensions *size, ClayWidgets_ResizableOptions options);
@@ -17,7 +18,11 @@ void ClayWidgets_EndResizablePanel(ClayWidgets_Context *ctx);
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 bool ClayWidgets_BeginSplit(ClayWidgets_Context *ctx, Clay_ElementId id, float *ratio, ClayWidgets_SplitOptions options) {
-    if (!ctx || !ratio) return false;
+    if (!ctx || !ratio || ctx->splitDepth >= CLAY_WIDGETS_MAX_SPLIT_NESTING) return false;
+    // Remembered for NextSplit, which draws the divider between the panes.
+    ctx->splits[ctx->splitDepth].id = id.id;
+    ctx->splits[ctx->splitDepth].vertical = options.vertical;
+    ctx->splitDepth++;
     Clay_ElementId divider = ClayWidgets__ChildId(id, CLAY_STRING("SplitDivider"),0);
     Clay_ElementData box = Clay_GetElementData(id);
     float extent = options.vertical ? box.boundingBox.height : box.boundingBox.width;
@@ -25,7 +30,7 @@ bool ClayWidgets_BeginSplit(ClayWidgets_Context *ctx, Clay_ElementId id, float *
     float high = extent > 6 ? 1 - (options.minSecond + 6) / extent : 0.95f;
     low = ClayWidgets__Clamp(low,0,1); high = ClayWidgets__Clamp(high,low,1);
     if (!isfinite(*ratio)) *ratio = 0.5f;
-    bool over = !ctx->disabledDepth && Clay_PointerOver(divider);
+    bool over = ClayWidgets__Hovered(ctx, divider);
     bool focused = ClayWidgets__RegisterFocusable(ctx, divider, over);
     if (ctx->input.pointerPressed && over) ClayWidgets__CapturePointer(ctx, divider.id);
     if (!ctx->disabledDepth && ctx->activeId == divider.id && ctx->input.pointerDown && extent > 6) {
@@ -47,8 +52,11 @@ bool ClayWidgets_BeginSplit(ClayWidgets_Context *ctx, Clay_ElementId id, float *
         .clip = { .horizontal = true, .vertical = true } });
     return true;
 }
-void ClayWidgets_NextSplit(ClayWidgets_Context *ctx, Clay_ElementId id, bool vertical) {
-    if (!ctx) return;
+void ClayWidgets_NextSplit(ClayWidgets_Context *ctx) {
+    if (!ctx || ctx->splitDepth <= 0) return;
+    Clay_ElementId id = CLAY__INIT(Clay_ElementId) CLAY__DEFAULT_STRUCT;
+    id.id = ctx->splits[ctx->splitDepth - 1].id;
+    bool vertical = ctx->splits[ctx->splitDepth - 1].vertical;
     ClayWidgets__EndElement();
     Clay_ElementId divider = ClayWidgets__ChildId(id,CLAY_STRING("SplitDivider"),0);
     // Classic split bars are raised control face, not a drawn line.
@@ -63,14 +71,19 @@ void ClayWidgets_NextSplit(ClayWidgets_Context *ctx, Clay_ElementId id, bool ver
         .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_GROW(0) }, .layoutDirection = CLAY_TOP_TO_BOTTOM },
         .clip = { .horizontal = true, .vertical = true } });
 }
-void ClayWidgets_EndSplit(ClayWidgets_Context *ctx) { if (ctx) { ClayWidgets__EndElement(); ClayWidgets__EndElement(); } }
+void ClayWidgets_EndSplit(ClayWidgets_Context *ctx) {
+    if (!ctx || ctx->splitDepth <= 0) return;
+    ctx->splitDepth--;
+    ClayWidgets__EndElement();
+    ClayWidgets__EndElement();
+}
 
 typedef struct ClayWidgets__ResizeState { float x,y,w,h; } ClayWidgets__ResizeState;
 bool ClayWidgets_BeginResizablePanel(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Dimensions *size, ClayWidgets_ResizableOptions options) {
     if (!ctx || !size) return false;
     Clay_ElementId handle = ClayWidgets__ChildId(id,CLAY_STRING("PanelResize"),0);
     ClayWidgets__ResizeState *state = (ClayWidgets__ResizeState *)ClayWidgets_GetState(ctx,handle.id,sizeof(ClayWidgets__ResizeState));
-    bool over = !ctx->disabledDepth && Clay_PointerOver(handle);
+    bool over = ClayWidgets__Hovered(ctx, handle);
     bool focused = ClayWidgets__RegisterFocusable(ctx,handle,over);
     if (over) ClayWidgets__SetCursor(ctx,CLAY_WIDGETS_CURSOR_RESIZE_XY);
     if (state && ctx->input.pointerPressed && over) {

@@ -33,7 +33,7 @@ static void DrawHeader(ClayWidgets_Context &ui, DemoState &s, bool compactLayout
                 SetStatus(s, "Theme: %s", kThemeNames[themeIndex].chars);
             }
             s.themePreset = themeIndex + 1;
-            ClayWidgets_Tooltip(&ui, CLAY_ID("HeaderThemeSeg"), CLAY_STRING("Restyle every widget instantly"));
+            ClayWidgets_Tooltip(&ui, CLAY_ID("HeaderThemeSeg"), CLAY_STRING("Restyle every widget instantly"), CLAY_WIDGETS_TOOLTIP_DELAY);
         }
     }
 }
@@ -65,7 +65,7 @@ static void DrawMenuBar(ClayWidgets_Context &ui, DemoState &s) {
             DemoTaskTarget target{s, s.selectedTask};
             auto action = DeleteTaskAction(target);
             ClayWidgets_ActionMenuItem(&ui, CLAY_ID("MenuDeleteTask"), &action);
-            ClayWidgets_EndMenu(&ui, CLAY_ID("FileMenu"));
+            ClayWidgets_EndMenu(&ui);
         }
 
         if (ClayWidgets_BeginMenu(&ui, CLAY_ID("EditMenu"), CLAY_STRING("Edit"))) {
@@ -75,7 +75,7 @@ static void DrawMenuBar(ClayWidgets_Context &ui, DemoState &s) {
             if (ClayWidgets_MenuItem(&ui, CLAY_ID("MenuRedo"), CLAY_STRING("Redo"))) {
                 SetStatus(s, "Menu: Redo");
             }
-            ClayWidgets_EndMenu(&ui, CLAY_ID("EditMenu"));
+            ClayWidgets_EndMenu(&ui);
         }
 
         if (ClayWidgets_BeginMenu(&ui, CLAY_ID("ViewMenu"), CLAY_STRING("View"))) {
@@ -91,7 +91,7 @@ static void DrawMenuBar(ClayWidgets_Context &ui, DemoState &s) {
             if (ClayWidgets_MenuItem(&ui, CLAY_ID("MenuViewSettings"), CLAY_STRING("Settings"))) {
                 s.activeView = kViewSettings;
             }
-            ClayWidgets_EndMenu(&ui, CLAY_ID("ViewMenu"));
+            ClayWidgets_EndMenu(&ui);
         }
     }
 }
@@ -104,15 +104,15 @@ static void DrawNavBar(ClayWidgets_Context &ui, DemoState &s) {
             .layoutDirection = CLAY_LEFT_TO_RIGHT,
         },
     }) {
-        ClayWidgets_Tab(&ui, CLAY_ID("NavDashboard"), CLAY_STRING("Dashboard"), kViewDashboard, &s.activeView);
-        ClayWidgets_Tab(&ui, CLAY_ID("NavTasks"), CLAY_STRING("Tasks"), kViewTasks, &s.activeView);
-        ClayWidgets_Tab(&ui, CLAY_ID("NavGallery"), CLAY_STRING("Gallery"), kViewGallery, &s.activeView);
-        ClayWidgets_Tab(&ui, CLAY_ID("NavSettings"), CLAY_STRING("Settings"), kViewSettings, &s.activeView);
+        ClayWidgets_Tab(&ui, CLAY_ID("NavDashboard"), CLAY_STRING("Dashboard"), kViewDashboard, &s.activeView, {});
+        ClayWidgets_Tab(&ui, CLAY_ID("NavTasks"), CLAY_STRING("Tasks"), kViewTasks, &s.activeView, {});
+        ClayWidgets_Tab(&ui, CLAY_ID("NavGallery"), CLAY_STRING("Gallery"), kViewGallery, &s.activeView, {});
+        ClayWidgets_Tab(&ui, CLAY_ID("NavSettings"), CLAY_STRING("Settings"), kViewSettings, &s.activeView, {});
 
-        ClayWidgets_Tooltip(&ui, CLAY_ID("NavDashboard"), CLAY_STRING("Live stats, a data table and quick actions"));
-        ClayWidgets_Tooltip(&ui, CLAY_ID("NavTasks"), CLAY_STRING("A working to-do manager built from the kit"));
-        ClayWidgets_Tooltip(&ui, CLAY_ID("NavGallery"), CLAY_STRING("The full widget catalog"));
-        ClayWidgets_Tooltip(&ui, CLAY_ID("NavSettings"), CLAY_STRING("Theme, behavior and diagnostics"));
+        ClayWidgets_Tooltip(&ui, CLAY_ID("NavDashboard"), CLAY_STRING("Live stats, a data table and quick actions"), CLAY_WIDGETS_TOOLTIP_DELAY);
+        ClayWidgets_Tooltip(&ui, CLAY_ID("NavTasks"), CLAY_STRING("A working to-do manager built from the kit"), CLAY_WIDGETS_TOOLTIP_DELAY);
+        ClayWidgets_Tooltip(&ui, CLAY_ID("NavGallery"), CLAY_STRING("The full widget catalog"), CLAY_WIDGETS_TOOLTIP_DELAY);
+        ClayWidgets_Tooltip(&ui, CLAY_ID("NavSettings"), CLAY_STRING("Theme, behavior and diagnostics"), CLAY_WIDGETS_TOOLTIP_DELAY);
     }
 }
 

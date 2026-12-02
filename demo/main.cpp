@@ -42,8 +42,9 @@ const char *GetClipboardTextForWidgets(void *) {
     return text ? text : "";
 }
 
-void SetClipboardTextForWidgets(const char *text, void *) {
+bool SetClipboardTextForWidgets(const char *text, void *) {
     SetClipboardText(text);
+    return true;
 }
 
 } // namespace
@@ -368,7 +369,7 @@ int main(int argc, char **argv) {
 
         if (shotPath && shotPopup == 3 && shotFrameCounter == 1) {
             demo.activeView = kViewGallery;
-            ui.requestedFocusId = ClayWidgets__ChildId(CLAY_ID("GalleryColor"), CLAY_STRING("Trigger"), 0).id;
+            ClayWidgets_RequestFocus(&ui, CLAY_ID("GalleryColor"));
             ui.input.keyEnter = true;
         }
 

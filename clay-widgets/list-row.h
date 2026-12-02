@@ -9,26 +9,28 @@
 // leading color swatch, a primary label, and an optional dim right-aligned
 // trailing string. Unlike ListBox, you own the loop, the per-row id, and the
 // selection state, so rows can carry a swatch and arbitrary ids. Selected rows
-// use the accent-muted fill; hover uses the hover fill (both eased). Pass a
-// zero-alpha swatch to omit the swatch; pass a zero-length trailing to omit it.
+// use the accent-muted fill; hover uses the selection bar (both eased).
 // Returns true the frame the row is clicked.
-bool ClayWidgets_SelectRow(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Color swatch, Clay_String text, bool selected);
-bool ClayWidgets_SelectRowEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Color swatch, Clay_String text, Clay_String trailing, bool selected);
+typedef struct ClayWidgets_SelectRowOptions {
+    Clay_Color swatch;    // leading color chip; zero alpha omits it
+    Clay_String trailing; // dim right-aligned text; zero length omits it
+} ClayWidgets_SelectRowOptions;
+bool ClayWidgets_SelectRow(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, bool selected, ClayWidgets_SelectRowOptions options);
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 
-bool ClayWidgets_SelectRowEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Color swatch, Clay_String text, Clay_String trailing, bool selected) {
+bool ClayWidgets_SelectRow(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, bool selected, ClayWidgets_SelectRowOptions options) {
     if (!ctx) {
         return false;
     }
+    Clay_Color swatch = options.swatch;
+    Clay_String trailing = options.trailing;
 
-    bool over = Clay_PointerOver(id);
-    if (over) {
-        ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
-    }
     // List rows are not tab-focusable (matching the ListBox row convention), so
     // no focus is registered here - only a pointer click selects them.
-    bool clicked = ClayWidgets__ConsumeClick(ctx, over);
+    ClayWidgets__Interaction interaction = ClayWidgets__InteractRow(ctx, id);
+    bool over = interaction.over;
+    bool clicked = interaction.clicked;
 
     Clay_Color rowBg = ClayWidgets__FadeToClear(ctx->theme.selectionColor);
     if (selected) {
@@ -67,12 +69,7 @@ bool ClayWidgets_SelectRowEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_C
             }) {}
         }
 
-        CLAY_TEXT(text, {
-            .textColor = ctx->theme.textColor,
-            .fontId = ctx->theme.fontBody,
-            .fontSize = ctx->theme.fontSizeBody,
-            .wrapMode = CLAY_TEXT_WRAP_NONE,
-        });
+        ClayWidgets__TextLine(ctx, text, ctx->theme.textColor);
 
         if (trailing.length > 0) {
             // A grow spacer pushes the trailing string to the right edge.
@@ -96,10 +93,6 @@ bool ClayWidgets_SelectRowEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_C
 
     ClayWidgets__Describe(ctx,id,CLAY_WIDGETS_ROLE_ROW,text,selected,false);
     return clicked;
-}
-
-bool ClayWidgets_SelectRow(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Color swatch, Clay_String text, bool selected) {
-    return ClayWidgets_SelectRowEx(ctx, id, swatch, text, CLAY__INIT(Clay_String) {0}, selected);
 }
 
 #endif

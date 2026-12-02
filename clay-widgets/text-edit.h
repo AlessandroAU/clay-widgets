@@ -5,32 +5,10 @@
 #error "Include widgets.h before text-edit.h"
 #endif
 
-// Adapter callbacks execute during layout. Strings are borrowed for that call.
-void ClayWidgets_SetSemanticFunction(ClayWidgets_Context *ctx, ClayWidgets_SemanticFunction fn, void *userData);
-void ClayWidgets_SetImeFunction(ClayWidgets_Context *ctx, ClayWidgets_ImeFunction fn, void *userData);
-void ClayWidgets_RequestFocus(ClayWidgets_Context *ctx, Clay_ElementId id);
-void ClayWidgets_Semantic(ClayWidgets_Context *ctx, ClayWidgets_SemanticNode node);
+// Shared editing machinery for the text input and the text area.
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 #include <stdlib.h>
-
-void ClayWidgets_SetSemanticFunction(ClayWidgets_Context *ctx, ClayWidgets_SemanticFunction fn, void *data) {
-    if (ctx) { ctx->semantic = fn; ctx->semanticUserData = data; }
-}
-void ClayWidgets_SetImeFunction(ClayWidgets_Context *ctx, ClayWidgets_ImeFunction fn, void *data) {
-    if (ctx) { ctx->ime = fn; ctx->imeUserData = data; }
-}
-void ClayWidgets_RequestFocus(ClayWidgets_Context *ctx, Clay_ElementId id) {
-    if (ctx) ctx->requestedFocusId = id.id;
-}
-void ClayWidgets_Semantic(ClayWidgets_Context *ctx, ClayWidgets_SemanticNode node) {
-    if (!ctx || !ctx->semantic) return;
-    node.bounds = Clay_GetElementData(node.id).boundingBox;
-    node.parentId = ctx->currentModalId;
-    node.focused = ctx->focusedId == node.id.id;
-    node.disabled = node.disabled || ctx->disabledDepth > 0;
-    ctx->semantic(&node, ctx->semanticUserData);
-}
 
 static int32_t ClayWidgets__WordLeft(const char *text, int32_t cursor) {
     while (cursor > 0 && !ClayWidgets__IsWordByte((unsigned char)text[ClayWidgets__Utf8PrevBoundary(text, cursor)])) cursor = ClayWidgets__Utf8PrevBoundary(text, cursor);
@@ -133,6 +111,214 @@ static bool ClayWidgets__EndEdit(ClayWidgets_Context *ctx, char *buffer, int32_t
     return changed;
 }
 
+typedef struct ClayWidgets__EditFocusState {
+    bool over, focused, justFocused;
+} ClayWidgets__EditFocusState;
+
+// Focus bookkeeping for an editor: the I-beam cursor, Tab registration, blur
+// on a press elsewhere, and - once focused - claiming the context's single
+// caret/selection and keeping it on UTF-8 boundaries inside the buffer.
+static ClayWidgets__EditFocusState ClayWidgets__EditFocus(ClayWidgets_Context *ctx, Clay_ElementId id,
+    const char *buffer, int32_t length) {
+    ClayWidgets__EditFocusState state = {0};
+    state.over = ClayWidgets__Hovered(ctx, id);
+    // I-beam over the editable text, held through a drag-selection even when
+    // the pointer leaves the field.
+    if (state.over || (ctx->textInputId == id.id && ctx->textPointerSelecting)) {
+        ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_TEXT);
+    }
+    ClayWidgets__RegisterFocusable(ctx, id, state.over);
+    if (ctx->input.pointerPressed && !state.over && ctx->focusedId == id.id) {
+        ctx->focusedId = 0;
+    }
+    state.focused = ctx->focusedId == id.id;
+
+    state.justFocused = state.focused && ctx->textInputId != id.id;
+    if (state.justFocused) {
+        ctx->textInputId = id.id;
+        ctx->textCursor = length;
+        ctx->textSelectionAnchor = length;
+        ctx->textScrollX = 0.0f;
+        ctx->textPreferredX = -1.0f;
+        ctx->textPointerSelecting = false;
+        ctx->caretBlinkTime = 0.0f;
+    }
+    if (ctx->textInputId == id.id) {
+        ClayWidgets__ClampSelectionToLength(ctx, length);
+        while (ctx->textCursor > 0 && ctx->textCursor < length && ClayWidgets__IsUtf8ContinuationByte((unsigned char)buffer[ctx->textCursor])) --ctx->textCursor;
+        while (ctx->textSelectionAnchor > 0 && ctx->textSelectionAnchor < length && ClayWidgets__IsUtf8ContinuationByte((unsigned char)buffer[ctx->textSelectionAnchor])) --ctx->textSelectionAnchor;
+    }
+    return state;
+}
+
+// True when the pointer is placing or dragging the caret this frame, i.e. when
+// the editor should hit-test the pointer and call ClayWidgets__EditPointer.
+static bool ClayWidgets__EditPointerActive(const ClayWidgets_Context *ctx, bool pressedInside) {
+    return pressedInside || (ctx->input.pointerDown && ctx->textPointerSelecting);
+}
+
+// Pointer selection. `hit` is the byte offset under the pointer, which each
+// editor finds its own way. A press places the caret (Shift extends) and
+// starts a drag-selection; a double click selects the word instead; a drag
+// extends the selection to `hit`.
+static void ClayWidgets__EditPointer(ClayWidgets_Context *ctx, Clay_ElementId id, const char *buffer,
+    int32_t length, bool pressedInside, int32_t hit) {
+    if (!pressedInside) {
+        ClayWidgets__MoveCaret(ctx, hit, true);
+        return;
+    }
+    bool isDoubleClick = ClayWidgets__WasDoubleClick(ctx, id.id);
+    ClayWidgets__RecordClick(ctx, id.id);
+
+    int32_t wordStart = 0;
+    int32_t wordEnd = 0;
+    if (isDoubleClick && length > 0) {
+        ClayWidgets__FindWordBounds(buffer, length, hit, &wordStart, &wordEnd);
+    }
+    if (wordEnd > wordStart) {
+        ctx->textSelectionAnchor = wordStart;
+        ctx->textCursor = wordEnd;
+        ctx->textPreferredX = -1.0f;
+        ctx->textPointerSelecting = false;
+        ctx->caretBlinkTime = 0.0f;
+    } else {
+        ClayWidgets__MoveCaret(ctx, hit, ctx->input.shiftDown);
+        ctx->textPointerSelecting = true;
+    }
+}
+
+// Caret keys both editors share: select all, and Left/Right by character or
+// (with Control) by word, collapsing a selection to its near edge first.
+// Home/End and vertical movement differ per editor and follow this call.
+static void ClayWidgets__EditMoveKeys(ClayWidgets_Context *ctx, const char *buffer, int32_t length) {
+    bool extend = ctx->input.shiftDown;
+    bool hadSelection = ClayWidgets__HasSelection(ctx);
+    int32_t selStart = 0;
+    int32_t selEnd = 0;
+    ClayWidgets__SelectionRange(ctx, &selStart, &selEnd);
+
+    if (ctx->input.keySelectAll && length > 0) {
+        ctx->textSelectionAnchor = 0;
+        ctx->textCursor = length;
+        ctx->textPreferredX = -1.0f;
+        ctx->caretBlinkTime = 0.0f;
+    }
+
+    if (ctx->input.keyLeft) {
+        int32_t target = (hadSelection && !extend)
+            ? selStart
+            : (ctx->input.controlDown ? ClayWidgets__WordLeft(buffer, ctx->textCursor) : ClayWidgets__Utf8PrevBoundary(buffer, ctx->textCursor));
+        ClayWidgets__MoveCaret(ctx, target, extend);
+    }
+
+    if (ctx->input.keyRight) {
+        int32_t target = (hadSelection && !extend)
+            ? selEnd
+            : (ctx->input.controlDown ? ClayWidgets__WordRight(buffer, length, ctx->textCursor) : ClayWidgets__Utf8NextBoundary(buffer, length, ctx->textCursor));
+        ClayWidgets__MoveCaret(ctx, target, extend);
+    }
+}
+
+// Pastes the clipboard at the caret, replacing any selection. A single-line
+// field takes the text up to the first line break; a multi-line one takes it
+// all, with CR and CRLF normalized to LF.
+static bool ClayWidgets__EditPaste(ClayWidgets_Context *ctx, char *buffer, int32_t *length, int32_t capacity, bool multiline) {
+    const char *clip = ctx->getClipboardText ? ctx->getClipboardText(ctx->clipboardUserData) : NULL;
+    if (!clip) {
+        return false;
+    }
+    if (!multiline) {
+        int32_t clipLength = 0;
+        while (clip[clipLength] != '\0' && clip[clipLength] != '\n' && clip[clipLength] != '\r'
+            && clipLength < capacity - 1) {
+            clipLength++;
+        }
+        return ClayWidgets__InsertTextAtCaret(ctx, buffer, length, capacity, clip, clipLength);
+    }
+
+    int32_t start, end;
+    ClayWidgets__SelectionRange(ctx, &start, &end);
+    int32_t available = capacity - 1 - *length + (end - start);
+    int32_t count = ClayWidgets__StrLenBounded(clip, available);
+    char *normalized = NULL;
+    if (memchr(clip, '\r', (size_t)count)) {
+        // CRLF occupies one output byte. Keep reading until the normalized
+        // prefix fills the available space, then insert it on a UTF-8 boundary.
+        normalized = count <= (int32_t)sizeof(ctx->clipboardScratch)
+            ? ctx->clipboardScratch : (char *)malloc((size_t)count);
+        if (normalized) {
+            int32_t written = 0;
+            while (written < count && *clip) {
+                char c = *clip++;
+                if (c == '\r' && *clip == '\n') ++clip;
+                normalized[written++] = c == '\r' ? '\n' : c;
+            }
+            count = written;
+        } else {
+            ctx->clipboardFailed = true;
+            count = 0;
+        }
+        clip = normalized;
+    }
+    bool changed = ClayWidgets__InsertTextAtCaret(ctx, buffer, length, capacity, clip, count);
+    if (normalized && normalized != ctx->clipboardScratch) free(normalized);
+    return changed;
+}
+
+// Keys that change the text, shared by both editors: Backspace/Delete (by
+// character, by word with Control, or the selection), copy/cut, paste and
+// typed text. Returns true when the buffer changed. Enter differs per editor
+// and follows this call.
+static bool ClayWidgets__EditChangeKeys(ClayWidgets_Context *ctx, char *buffer, int32_t *length, int32_t capacity, bool multiline) {
+    bool changed = false;
+
+    if (ctx->input.keyBackspace) {
+        if (ClayWidgets__DeleteSelection(buffer, length, ctx)) {
+            changed = true;
+        } else if (ctx->textCursor > 0) {
+            int32_t from = ctx->input.controlDown ? ClayWidgets__WordLeft(buffer, ctx->textCursor) : ClayWidgets__Utf8PrevBoundary(buffer, ctx->textCursor);
+            memmove(buffer + from, buffer + ctx->textCursor, (size_t)(*length - ctx->textCursor + 1));
+            *length -= (ctx->textCursor - from);
+            ClayWidgets__MoveCaret(ctx, from, false);
+            changed = true;
+        }
+    }
+
+    if (ctx->input.keyDelete) {
+        if (ClayWidgets__DeleteSelection(buffer, length, ctx)) {
+            changed = true;
+        } else if (ctx->textCursor < *length) {
+            int32_t to = ctx->input.controlDown ? ClayWidgets__WordRight(buffer, *length, ctx->textCursor) : ClayWidgets__Utf8NextBoundary(buffer, *length, ctx->textCursor);
+            memmove(buffer + ctx->textCursor, buffer + to, (size_t)(*length - to + 1));
+            *length -= (to - ctx->textCursor);
+            ctx->caretBlinkTime = 0.0f;
+            changed = true;
+        }
+    }
+
+    // Clipboard, via the functions injected with ClayWidgets_SetClipboardFunctions
+    // (ignored when none are set). Copy/cut act on the selection.
+    if ((ctx->input.keyCopy || ctx->input.keyCut) && ClayWidgets__HasSelection(ctx)) {
+        int32_t copyStart = 0;
+        int32_t copyEnd = 0;
+        ClayWidgets__SelectionRange(ctx, &copyStart, &copyEnd);
+        bool copied = ClayWidgets__CopyToClipboard(ctx, buffer + copyStart, copyEnd - copyStart);
+        if (copied && ctx->input.keyCut && ClayWidgets__DeleteSelection(buffer, length, ctx)) {
+            changed = true;
+        }
+    }
+
+    if (ctx->input.keyPaste && ClayWidgets__EditPaste(ctx, buffer, length, capacity, multiline)) {
+        changed = true;
+    }
+
+    if (ctx->input.textUtf8 && ctx->input.textUtf8Length > 0
+        && ClayWidgets__InsertTextAtCaret(ctx, buffer, length, capacity, ctx->input.textUtf8, ctx->input.textUtf8Length)) {
+        changed = true;
+    }
+    return changed;
+}
+
 static void ClayWidgets__Composition(ClayWidgets_Context *ctx, Clay_ElementId anchor, float x, float y, float height) {
     Clay_BoundingBox caret = Clay_GetElementData(anchor).boundingBox;
     caret.x += x; caret.y += y; caret.width = 1; caret.height = height;
@@ -146,8 +332,7 @@ static void ClayWidgets__Composition(ClayWidgets_Context *ctx, Clay_ElementId an
             .pointerCaptureMode=CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
             .attachTo=CLAY_ATTACH_TO_ELEMENT_WITH_ID,.clipTo=CLAY_CLIP_TO_ATTACHED_PARENT },
         .border={ .color=ctx->theme.accentColor,.width={.bottom=1} } }) {
-        CLAY_TEXT(preedit,{.textColor=ctx->theme.textColor,.fontId=ctx->theme.fontBody,
-            .fontSize=ctx->theme.fontSizeBody,.wrapMode=CLAY_TEXT_WRAP_NONE});
+        ClayWidgets__TextLine(ctx, preedit, ctx->theme.textColor);
     }
 }
 #endif

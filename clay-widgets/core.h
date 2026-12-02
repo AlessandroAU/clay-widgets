@@ -10,7 +10,8 @@ void ClayWidgets_SetMeasureTextFunction(ClayWidgets_Context *ctx, ClayWidgets_Me
 
 // Optional: wire the platform clipboard (e.g. raylib's Get/SetClipboardText)
 // so a focused text input supports copy/cut/paste. Without it those keys are
-// ignored.
+// ignored. `setText` returns false when the platform write fails, which a cut
+// then treats as "keep the selection" (see ClayWidgets_EditResult).
 void ClayWidgets_SetClipboardFunctions(
     ClayWidgets_Context *ctx,
     ClayWidgets_GetClipboardTextFunction getText,
@@ -19,11 +20,10 @@ void ClayWidgets_SetClipboardFunctions(
 );
 
 // Optional: receive a message when a compile-time cap is exceeded at runtime
-// (scratch strings, focus order, table columns), once per category per frame.
+// (scratch strings, focus order, table columns, the state pool, decorations,
+// wheel routes), once per category per frame.
 // With no handler installed, the CLAY_WIDGETS_ASSERT backstop fires instead.
 void ClayWidgets_SetErrorHandler(ClayWidgets_Context *ctx, ClayWidgets_ErrorHandlerFunction handler, void *userData);
-// Optional failure-aware setter. Takes precedence over the legacy void setter.
-void ClayWidgets_SetClipboardWriteFunction(ClayWidgets_Context *ctx, ClayWidgets_TrySetClipboardTextFunction fn);
 
 void ClayWidgets_BeginFrame(
     ClayWidgets_Context *ctx,
@@ -64,8 +64,13 @@ Clay_RenderCommandArray ClayWidgets_EndFrame(ClayWidgets_Context *ctx);
 //   }
 ClayWidgets_Cursor ClayWidgets_GetCursor(const ClayWidgets_Context *ctx);
 
-// Nestable inert/muted scope. Pair every successful Begin with End.
-bool ClayWidgets_BeginDisabled(ClayWidgets_Context *ctx);
+// Inert, muted scope: widgets declared between Begin and End take no input,
+// drop keyboard focus and draw greyed out when `disabled` is true. This is the
+// one disabling mechanism - a widget's own `disabled` option opens the same
+// scope around itself. Scopes nest, and a scope inside a disabled one stays
+// disabled whatever it passes. Always pair Begin with End, also when
+// `disabled` is false.
+void ClayWidgets_BeginDisabled(ClayWidgets_Context *ctx, bool disabled);
 void ClayWidgets_EndDisabled(ClayWidgets_Context *ctx);
 
 // Ask for a classic 3D edge on the element with this id, painted by EndFrame
@@ -89,6 +94,15 @@ void ClayWidgets_SetShadow(ClayWidgets_Context *ctx, Clay_ElementId id);
 // Unlike the edge and shadow tags it is not theme-dependent: it fixes geometry,
 // not style.
 void ClayWidgets_SetCornerRadius(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_CornerRadius radius);
+
+// Adapter callbacks execute during layout. Strings are borrowed for that call.
+void ClayWidgets_SetSemanticFunction(ClayWidgets_Context *ctx, ClayWidgets_SemanticFunction fn, void *userData);
+void ClayWidgets_SetImeFunction(ClayWidgets_Context *ctx, ClayWidgets_ImeFunction fn, void *userData);
+// Describe a custom widget to the semantic adapter. Bounds, focus, the
+// enclosing dialog and the disabled scope are filled in from `node.id`.
+void ClayWidgets_Semantic(ClayWidgets_Context *ctx, ClayWidgets_SemanticNode node);
+// Move keyboard focus to a widget the next time it is declared.
+void ClayWidgets_RequestFocus(ClayWidgets_Context *ctx, Clay_ElementId id);
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 
@@ -186,6 +200,27 @@ static float ClayWidgets__FieldHeight(const ClayWidgets_Context *ctx) {
 // controls this library shipped with when body text was 16.
 static float ClayWidgets__ControlSize(const ClayWidgets_Context *ctx) {
     return (float)ctx->theme.fontSizeBody + 4.0f;
+}
+
+// Text in the body font and size - what nearly every label in the library is.
+static Clay_TextElementConfig ClayWidgets__BodyText(const ClayWidgets_Context *ctx, Clay_Color color) {
+    Clay_TextElementConfig config = CLAY__INIT(Clay_TextElementConfig) CLAY__DEFAULT_STRUCT;
+    config.textColor = color;
+    config.fontId = ctx->theme.fontBody;
+    config.fontSize = ctx->theme.fontSizeBody;
+    return config;
+}
+
+// Body text that wraps to its container.
+static void ClayWidgets__Text(const ClayWidgets_Context *ctx, Clay_String text, Clay_Color color) {
+    CLAY_TEXT(text, ClayWidgets__BodyText(ctx, color));
+}
+
+// Body text on one line that never wraps: rows, menu items, cells, fields.
+static void ClayWidgets__TextLine(const ClayWidgets_Context *ctx, Clay_String text, Clay_Color color) {
+    Clay_TextElementConfig config = ClayWidgets__BodyText(ctx, color);
+    config.wrapMode = CLAY_TEXT_WRAP_NONE;
+    CLAY_TEXT(text, config);
 }
 
 static float ClayWidgets__Clamp(float value, float minValue, float maxValue) {
@@ -434,7 +469,8 @@ static Clay_Color ClayWidgets__FadeToClear(Clay_Color fill) {
 static Clay_TransitionElementConfig ClayWidgets__ColorTransition(const ClayWidgets_Context *ctx) {
     Clay_TransitionElementConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
-    if (ctx && ctx->animationsEnabled) {
+    // Disabled widgets snap: greying out is a state change, not feedback.
+    if (ctx && ctx->animationsEnabled && !ctx->disabledDepth) {
         cfg.handler = Clay_EaseOut;
         cfg.duration = CLAY_WIDGETS_ANIM_HOVER_DURATION;
         cfg.properties = CLAY_TRANSITION_PROPERTY_BACKGROUND_COLOR;
@@ -442,72 +478,9 @@ static Clay_TransitionElementConfig ClayWidgets__ColorTransition(const ClayWidge
     return cfg;
 }
 
-// Eases a per-id scalar toward `target` each frame and returns the current
-// value - the Route B counterpart to Clay's declarative transitions, for effects
-// that aren't a property of a single element (e.g. a toggle knob sliding across
-// its track). `speed` is an exponential-smoothing rate per second, so the motion
-// is frame-rate independent. On the first request for an id, or when its widget
-// reappears after being absent, the value snaps to the target so widgets render
-// settled instead of sweeping in from a stale value. Returns `target` unchanged
-// when animations are disabled.
-static float ClayWidgets__AnimTo(ClayWidgets_Context *ctx, uint32_t id, float target, float speed) {
-    if (!ctx || !ctx->animationsEnabled || id == 0) {
-        return target;
-    }
-
-    ClayWidgets_AnimSlot *slot = NULL;
-    for (int32_t i = 0; i < CLAY_WIDGETS_MAX_ANIMS; ++i) {
-        if (ctx->anims[i].id == id) {
-            slot = &ctx->anims[i];
-            break;
-        }
-    }
-
-    // No slot yet: claim an empty or stale one, starting settled at the target.
-    if (!slot) {
-        for (int32_t i = 0; i < CLAY_WIDGETS_MAX_ANIMS; ++i) {
-            if (ctx->anims[i].id == 0 || ctx->anims[i].frame + 1 < ctx->animFrame) {
-                ctx->anims[i].id = id;
-                ctx->anims[i].value = target;
-                ctx->anims[i].frame = ctx->animFrame;
-                return target;
-            }
-        }
-        return target; // store full; skip animating rather than evict a live slot
-    }
-
-    // Present but not touched last frame: the widget reappeared, so restart
-    // settled rather than sweeping from wherever it left off.
-    if (slot->frame + 1 < ctx->animFrame) {
-        slot->value = target;
-        slot->frame = ctx->animFrame;
-        return target;
-    }
-
-    // Already advanced this frame (a second call for the same id in one frame):
-    // return the current value instead of easing again, which would apply dt
-    // twice and make the motion frame-rate dependent.
-    if (slot->frame == ctx->animFrame) {
-        return slot->value;
-    }
-
-    // Skip easing on a non-positive or non-finite dt. `!(dt > 0.0f)` also rejects
-    // NaN (any comparison with NaN is false); a bare `dt < 0.0f` would let a NaN
-    // through and permanently poison slot->value.
-    float dt = ctx->input.deltaTime;
-    if (!(dt > 0.0f)) {
-        dt = 0.0f;
-    }
-    float factor = 1.0f - expf(-dt * speed);
-    slot->value += (target - slot->value) * factor;
-    if (fabsf(target - slot->value) < 0.0015f) {
-        slot->value = target;
-    }
-    slot->frame = ctx->animFrame;
-    return slot->value;
-}
-
-void *ClayWidgets_GetState(ClayWidgets_Context *ctx, uint32_t id, int32_t size) {
+// `report` is false for internal best-effort users (animations), which degrade
+// silently when the pool is full instead of raising the error handler.
+static void *ClayWidgets__State(ClayWidgets_Context *ctx, uint32_t id, int32_t size, bool report) {
     if (!ctx || id == 0) {
         return NULL;
     }
@@ -546,7 +519,7 @@ void *ClayWidgets_GetState(ClayWidgets_Context *ctx, uint32_t id, int32_t size) 
 
     ClayWidgets_StateSlot *claimed = empty ? empty : stalest;
     if (!claimed) {
-        ClayWidgets__ReportError(ctx, CLAY_WIDGETS__ERROR_FLAG_STATE,
+        if (report) ClayWidgets__ReportError(ctx, CLAY_WIDGETS__ERROR_FLAG_STATE,
             "widget state pool exhausted: more than CLAY_WIDGETS_MAX_STATE_SLOTS widgets kept "
             "state this frame; further widgets lose their stateful behavior (drags, hover "
             "timers). Define CLAY_WIDGETS_MAX_STATE_SLOTS larger.");
@@ -556,6 +529,66 @@ void *ClayWidgets_GetState(ClayWidgets_Context *ctx, uint32_t id, int32_t size) 
     claimed->frame = ctx->animFrame;
     memset(claimed->data.bytes, 0, sizeof(claimed->data.bytes));
     return claimed->data.bytes;
+}
+
+void *ClayWidgets_GetState(ClayWidgets_Context *ctx, uint32_t id, int32_t size) {
+    return ClayWidgets__State(ctx, id, size, true);
+}
+
+typedef struct ClayWidgets__AnimState {
+    float value;
+    uint32_t frame; // last frame the value was requested; 0 = never
+} ClayWidgets__AnimState;
+
+// Eases a per-id scalar toward `target` each frame and returns the current
+// value - the counterpart to Clay's declarative transitions, for effects that
+// aren't a property of a single element (e.g. a toggle knob sliding across its
+// track). `speed` is an exponential-smoothing rate per second, so the motion
+// is frame-rate independent. On the first request for an id, or when its widget
+// reappears after being absent, the value snaps to the target so widgets render
+// settled instead of sweeping in from a stale value. Returns `target` unchanged
+// when animations are disabled or the state pool is full.
+static float ClayWidgets__AnimTo(ClayWidgets_Context *ctx, uint32_t id, float target, float speed) {
+    if (!ctx || !ctx->animationsEnabled || id == 0) {
+        return target;
+    }
+    // Kept in the widget state pool, under a salted key so the animation never
+    // shares a slot with state the widget itself keeps under its id.
+    ClayWidgets__AnimState *anim = (ClayWidgets__AnimState *)ClayWidgets__State(
+        ctx, id ^ 0x416E696Du, (int32_t)sizeof(ClayWidgets__AnimState), false);
+    if (!anim) {
+        return target;
+    }
+
+    // First request, or not requested last frame (the widget reappeared):
+    // start settled rather than sweeping from wherever it left off.
+    if (anim->frame == 0 || ctx->animFrame - anim->frame > 1) {
+        anim->value = target;
+        anim->frame = ctx->animFrame;
+        return target;
+    }
+
+    // Already advanced this frame (a second call for the same id in one frame):
+    // return the current value instead of easing again, which would apply dt
+    // twice and make the motion frame-rate dependent.
+    if (anim->frame == ctx->animFrame) {
+        return anim->value;
+    }
+
+    // Skip easing on a non-positive or non-finite dt. `!(dt > 0.0f)` also rejects
+    // NaN (any comparison with NaN is false); a bare `dt < 0.0f` would let a NaN
+    // through and permanently poison the value.
+    float dt = ctx->input.deltaTime;
+    if (!(dt > 0.0f)) {
+        dt = 0.0f;
+    }
+    float factor = 1.0f - expf(-dt * speed);
+    anim->value += (target - anim->value) * factor;
+    if (fabsf(target - anim->value) < 0.0015f) {
+        anim->value = target;
+    }
+    anim->frame = ctx->animFrame;
+    return anim->value;
 }
 
 ClayWidgets_Cursor ClayWidgets_GetCursor(const ClayWidgets_Context *ctx) {
@@ -694,19 +727,14 @@ static void ClayWidgets__MoveCaret(ClayWidgets_Context *ctx, int32_t offset, boo
 static Clay_Dimensions ClayWidgets__MeasureSlice(
     ClayWidgets_Context *ctx,
     const char *text,
-    int32_t length,
-    uint16_t fontId,
-    uint16_t fontSize,
-    uint16_t letterSpacing
+    int32_t length
 ) {
     Clay_Dimensions out = {0};
     if (!ctx || !ctx->measureText || !text || length <= 0) {
         return out;
     }
-    Clay_TextElementConfig config = {0};
-    config.fontId = fontId;
-    config.fontSize = fontSize;
-    config.letterSpacing = letterSpacing;
+    // Editors measure in the body font, the one they draw their text in.
+    Clay_TextElementConfig config = ClayWidgets__BodyText(ctx, CLAY__INIT(Clay_Color) CLAY__DEFAULT_STRUCT);
     config.wrapMode = CLAY_TEXT_WRAP_NONE;
     return ctx->measureText(CLAY__INIT(Clay_StringSlice) { .length = length, .chars = text, .baseChars = text }, &config, ctx->measureTextUserData);
 }
@@ -714,22 +742,9 @@ static Clay_Dimensions ClayWidgets__MeasureSlice(
 static float ClayWidgets__MeasureWidth(
     ClayWidgets_Context *ctx,
     const char *text,
-    int32_t length,
-    uint16_t fontId,
-    uint16_t fontSize,
-    uint16_t letterSpacing
+    int32_t length
 ) {
-    return ClayWidgets__MeasureSlice(ctx, text, length, fontId, fontSize, letterSpacing).width;
-}
-
-static float ClayWidgets__ClampF32(float value, float minValue, float maxValue) {
-    if (value < minValue) {
-        return minValue;
-    }
-    if (value > maxValue) {
-        return maxValue;
-    }
-    return value;
+    return ClayWidgets__MeasureSlice(ctx, text, length).width;
 }
 
 static void ClayWidgets__UpdateTextScroll(
@@ -737,10 +752,7 @@ static void ClayWidgets__UpdateTextScroll(
     uint32_t id,
     const char *text,
     int32_t length,
-    float availableWidth,
-    uint16_t fontId,
-    uint16_t fontSize,
-    uint16_t letterSpacing
+    float availableWidth
 ) {
     if (!ctx || ctx->textInputId != id) {
         return;
@@ -749,15 +761,15 @@ static void ClayWidgets__UpdateTextScroll(
     // Reserve a couple of pixels at the right so a caret sitting at the very end of
     // the text stays inside the clip instead of being scissored off its edge.
     const float caretPad = 2.0f;
-    float totalWidth = ClayWidgets__MeasureWidth(ctx, text, length, fontId, fontSize, letterSpacing);
+    float totalWidth = ClayWidgets__MeasureWidth(ctx, text, length);
     if (totalWidth + caretPad <= availableWidth || availableWidth <= 0.0f) {
         ctx->textScrollX = 0.0f;
         return;
     }
 
     float maxScroll = totalWidth + caretPad - availableWidth;
-    float caretX = ClayWidgets__MeasureWidth(ctx, text, ctx->textCursor, fontId, fontSize, letterSpacing);
-    float scrollX = ClayWidgets__ClampF32(ctx->textScrollX, 0.0f, maxScroll);
+    float caretX = ClayWidgets__MeasureWidth(ctx, text, ctx->textCursor);
+    float scrollX = ClayWidgets__Clamp(ctx->textScrollX, 0.0f, maxScroll);
 
     if (caretX < scrollX) {
         scrollX = caretX;
@@ -765,7 +777,7 @@ static void ClayWidgets__UpdateTextScroll(
         scrollX = caretX - availableWidth + caretPad;
     }
 
-    ctx->textScrollX = ClayWidgets__ClampF32(scrollX, 0.0f, maxScroll);
+    ctx->textScrollX = ClayWidgets__Clamp(scrollX, 0.0f, maxScroll);
 }
 
 static bool ClayWidgets__HasSelection(const ClayWidgets_Context *ctx) {
@@ -784,10 +796,7 @@ static int32_t ClayWidgets__FindCursorFromLocalX(
     ClayWidgets_Context *ctx,
     const char *text,
     int32_t length,
-    float localX,
-    uint16_t fontId,
-    uint16_t fontSize,
-    uint16_t letterSpacing
+    float localX
 ) {
     if (!text || length <= 0 || localX <= 0.0f) {
         return 0;
@@ -797,7 +806,7 @@ static int32_t ClayWidgets__FindCursorFromLocalX(
     int32_t offset = 0;
     while (offset < length) {
         int32_t next = ClayWidgets__Utf8NextBoundary(text, length, offset);
-        float nextWidth = ClayWidgets__MeasureWidth(ctx, text, next, fontId, fontSize, letterSpacing);
+        float nextWidth = ClayWidgets__MeasureWidth(ctx, text, next);
         float midpoint = previousWidth + (nextWidth - previousWidth) * 0.5f;
         if (localX < midpoint) {
             return offset;
@@ -874,16 +883,14 @@ static bool ClayWidgets__InsertTextAtCaret(
 static bool ClayWidgets__CopyToClipboard(ClayWidgets_Context *ctx, const char *text, int32_t length) {
     if (!ctx) return false;
     ctx->clipboardFailed = true;
-    if ((!ctx->setClipboardText && !ctx->trySetClipboardText) || !text || length <= 0) {
+    if (!ctx->setClipboardText || !text || length <= 0) {
         return false;
     }
     int32_t cap = (int32_t)sizeof(ctx->clipboardScratch) - 1;
     char *copy = length > cap ? (char *)malloc((size_t)length + 1) : ctx->clipboardScratch;
     if (!copy) return false;
     memcpy(copy, text, (size_t)length); copy[length] = '\0';
-    bool copied = true;
-    if (ctx->trySetClipboardText) copied = ctx->trySetClipboardText(copy, ctx->clipboardUserData);
-    else ctx->setClipboardText(copy, ctx->clipboardUserData);
+    bool copied = ctx->setClipboardText(copy, ctx->clipboardUserData);
     if (copy != ctx->clipboardScratch) free(copy);
     ctx->clipboardFailed = !copied;
     return copied;
@@ -940,18 +947,66 @@ static void ClayWidgets__AdvanceFocus(ClayWidgets_Context *ctx) {
     ctx->focusedId = ctx->focusOrder[nextIndex];
 }
 
-static void ClayWidgets__Describe(ClayWidgets_Context *ctx, Clay_ElementId id, ClayWidgets_SemanticRole role,
-    Clay_String label, bool selected, bool disabled) {
+void ClayWidgets_SetSemanticFunction(ClayWidgets_Context *ctx, ClayWidgets_SemanticFunction fn, void *data) {
+    if (ctx) { ctx->semantic = fn; ctx->semanticUserData = data; }
+}
+void ClayWidgets_SetImeFunction(ClayWidgets_Context *ctx, ClayWidgets_ImeFunction fn, void *data) {
+    if (ctx) { ctx->ime = fn; ctx->imeUserData = data; }
+}
+void ClayWidgets_RequestFocus(ClayWidgets_Context *ctx, Clay_ElementId id) {
+    if (ctx) ctx->requestedFocusId = id.id;
+}
+void ClayWidgets_Semantic(ClayWidgets_Context *ctx, ClayWidgets_SemanticNode node) {
     if (!ctx || !ctx->semantic) return;
-    ClayWidgets_SemanticNode node = {0}; node.id=id; node.role=role; node.label=label;
-    node.parentId=ctx->currentModalId;
-    if (node.parentId==id.id && ctx->overlayDepth>0) node.parentId=ctx->modalParents[ctx->overlayDepth-1];
-    node.bounds=Clay_GetElementData(id).boundingBox;
-    node.focused=ctx->focusedId==id.id; node.selected=selected; node.disabled=disabled || ctx->disabledDepth>0;
-    ctx->semantic(&node,ctx->semanticUserData);
+    node.bounds = Clay_GetElementData(node.id).boundingBox;
+    // A node's parent is the dialog it is declared in; the dialog's own parent
+    // is the dialog that encloses it.
+    node.parentId = ctx->currentModalId;
+    if (node.parentId == node.id.id && ctx->overlayDepth > 0) node.parentId = ctx->modalParents[ctx->overlayDepth - 1];
+    node.focused = ctx->focusedId == node.id.id;
+    node.disabled = node.disabled || ctx->disabledDepth > 0;
+    ctx->semantic(&node, ctx->semanticUserData);
 }
 
-static void ClayWidgets__ScrollIntoView(ClayWidgets_Context *ctx, Clay_ElementId item, Clay_ElementId panel);
+// The common case of ClayWidgets_Semantic: a labelled control with a role.
+static void ClayWidgets__Describe(ClayWidgets_Context *ctx, Clay_ElementId id, ClayWidgets_SemanticRole role,
+    Clay_String label, bool selected, bool disabled) {
+    ClayWidgets_SemanticNode node = {0};
+    node.id = id; node.role = role; node.label = label; node.selected = selected; node.disabled = disabled;
+    ClayWidgets_Semantic(ctx, node);
+}
+
+static void ClayWidgets__ScrollIntoView(Clay_ElementId item, Clay_ElementId panel);
+
+// The stack of open scroll containers a nested widget can scroll or forward
+// the wheel to: scroll panels, a modal's body, a data table's body.
+static void ClayWidgets__PushScrollPanel(ClayWidgets_Context *ctx, Clay_ElementId content) {
+    if (ctx->scrollPanelDepth < CLAY_WIDGETS_MAX_SCROLL_NESTING) {
+        ctx->scrollPanelStack[ctx->scrollPanelDepth] = content.id;
+    }
+    ctx->scrollPanelDepth++;
+}
+
+static void ClayWidgets__PopScrollPanel(ClayWidgets_Context *ctx) {
+    if (ctx->scrollPanelDepth > 0) {
+        ctx->scrollPanelDepth--;
+    }
+}
+
+// The innermost open scroll container, or a zero id outside any (or when
+// nested past CLAY_WIDGETS_MAX_SCROLL_NESTING).
+static Clay_ElementId ClayWidgets__CurrentScrollPanel(const ClayWidgets_Context *ctx) {
+    Clay_ElementId panel = CLAY__INIT(Clay_ElementId) CLAY__DEFAULT_STRUCT;
+    if (ctx->scrollPanelDepth > 0 && ctx->scrollPanelDepth <= CLAY_WIDGETS_MAX_SCROLL_NESTING) {
+        panel.id = ctx->scrollPanelStack[ctx->scrollPanelDepth - 1];
+    }
+    return panel;
+}
+
+// Scrolls the enclosing scroll container, if any, so `item` is visible.
+static void ClayWidgets__Reveal(const ClayWidgets_Context *ctx, Clay_ElementId item) {
+    ClayWidgets__ScrollIntoView(item, ClayWidgets__CurrentScrollPanel(ctx));
+}
 // Keep capture tied to declared interaction, including invisible or clipped controls.
 static void ClayWidgets__KeepPointerCapture(ClayWidgets_Context *ctx, Clay_ElementId id) {
     if (!ctx->disabledDepth && ctx->activeId == id.id) ctx->activeDeclaredId = id.id;
@@ -970,7 +1025,7 @@ static bool ClayWidgets__RegisterFocusable(ClayWidgets_Context *ctx, Clay_Elemen
     // While a focus trap (modal) was active last frame, widgets outside it are
     // unreachable: they don't join the Tab order and give up keyboard focus,
     // so Enter can't activate a control behind the scrim.
-    if (ctx->disabledDepth || (ctx->focusTrapPrevId != 0 && ctx->currentModalId != ctx->focusTrapPrevId && !ctx->focusFirst)) {
+    if (ctx->disabledDepth || (ctx->focusTrapId != 0 && ctx->currentModalId != ctx->focusTrapId && !ctx->focusFirst)) {
         if (ctx->focusedId == id.id) {
             ctx->focusedId = 0;
         }
@@ -991,9 +1046,8 @@ static bool ClayWidgets__RegisterFocusable(ClayWidgets_Context *ctx, Clay_Elemen
     }
     if (ctx->focusFirst) { ctx->focusedId = id.id; ctx->focusFirst = false; }
     if (ctx->requestedFocusId == id.id) { ctx->focusedId = id.id; ctx->requestedFocusId = 0; }
-    if (ctx->focusedId == id.id && ctx->input.keyTab && ctx->scrollPanelDepth > 0 && ctx->scrollPanelDepth <= CLAY_WIDGETS_MAX_SCROLL_NESTING) {
-        Clay_ElementId panel = {0}; panel.id = ctx->scrollPanelStack[ctx->scrollPanelDepth-1];
-        ClayWidgets__ScrollIntoView(ctx,id,panel);
+    if (ctx->focusedId == id.id && ctx->input.keyTab) {
+        ClayWidgets__Reveal(ctx, id);
     }
 
     return ctx->focusedId == id.id;
@@ -1003,16 +1057,28 @@ static bool ClayWidgets__ActivateFocused(ClayWidgets_Context *ctx, Clay_ElementI
     return ctx && !ctx->disabledDepth && ctx->focusedId == id.id && (ctx->input.keyEnter || ctx->input.keySpace);
 }
 
-typedef struct ClayWidgets__ButtonInteraction {
-    bool over, focused, active, clicked;
-} ClayWidgets__ButtonInteraction;
+// Pointer-over test for hover styling and hit testing: never true inside a
+// disabled scope, so a disabled widget can't light up under the pointer.
+static bool ClayWidgets__Hovered(const ClayWidgets_Context *ctx, Clay_ElementId id) {
+    return !ctx->disabledDepth && Clay_PointerOver(id);
+}
 
-// focusId may be a shared group ID; the group registers once for Tab traversal.
-static ClayWidgets__ButtonInteraction ClayWidgets__InteractButton(ClayWidgets_Context *ctx,
-    Clay_ElementId id, bool disabled, Clay_ElementId focusId) {
-    ClayWidgets__ButtonInteraction result = {0};
-    disabled = disabled || ctx->disabledDepth > 0;
-    if (disabled) {
+// What the pointer and keyboard did to one element this frame. Every clickable
+// widget gets it from one of the two functions below, so hover, cursor, focus,
+// press capture and the disabled scope behave the same everywhere.
+typedef struct ClayWidgets__Interaction {
+    bool over, focused, active, clicked;
+} ClayWidgets__Interaction;
+
+// A control that owns its click: a button, check box, radio, tab, header.
+// It joins the Tab order, a press captures the pointer and focuses it, and it
+// clicks on a release over the element the press started on, or on Enter/Space
+// while focused. focusId may be a shared group id (a stepper's two buttons);
+// the group then registers once for Tab traversal itself.
+static ClayWidgets__Interaction ClayWidgets__InteractButton(ClayWidgets_Context *ctx,
+    Clay_ElementId id, Clay_ElementId focusId) {
+    ClayWidgets__Interaction result = {0};
+    if (ctx->disabledDepth) {
         if (ctx->activeId == id.id) ctx->activeId = 0;
         if (ctx->focusedId == id.id) ctx->focusedId = 0;
         return result;
@@ -1032,6 +1098,88 @@ static ClayWidgets__ButtonInteraction ClayWidgets__InteractButton(ClayWidgets_Co
     return result;
 }
 
+// A row in a list, table, tree or menu: hover and a click on release. It takes
+// no focus of its own (its list is the Tab stop, if anything is) and does not
+// capture the pointer, so a drag that starts on a row can still scroll the
+// panel it sits in.
+static ClayWidgets__Interaction ClayWidgets__InteractRow(ClayWidgets_Context *ctx, Clay_ElementId id) {
+    ClayWidgets__Interaction result = {0};
+    result.over = ClayWidgets__Hovered(ctx, id);
+    if (result.over) ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
+    result.clicked = ClayWidgets__ConsumeClick(ctx, result.over);
+    return result;
+}
+
+// Fill and text color of a selectable row - a list or table row, a menu or
+// dropdown item, a tree row. Selected rows take the muted accent; the row under
+// the pointer or the keyboard highlight takes the theme's selection bar and its
+// text color; any other row is clear (see ClayWidgets__FadeToClear), so the
+// highlight fades in and out over whatever the list is drawn on.
+typedef struct ClayWidgets__RowColors {
+    Clay_Color background, text;
+} ClayWidgets__RowColors;
+
+static ClayWidgets__RowColors ClayWidgets__RowColorsFor(const ClayWidgets_Context *ctx, bool selected, bool highlighted) {
+    ClayWidgets__RowColors colors = { ClayWidgets__FadeToClear(ctx->theme.selectionColor), ctx->theme.textColor };
+    if (selected) {
+        colors.background = ctx->theme.accentMutedColor;
+    } else if (highlighted) {
+        colors.background = ctx->theme.selectionColor;
+        colors.text = ctx->theme.onSelectionColor;
+    }
+    return colors;
+}
+
+static bool ClayWidgets__TypeAhead(ClayWidgets_Context *ctx, uint32_t id);
+static bool ClayWidgets__PrefixMatches(Clay_String text, const char *prefix, int32_t length);
+
+typedef Clay_String (*ClayWidgets__ItemTextFunction)(int32_t index, void *userData);
+
+// Item text for widgets handed a plain Clay_String array.
+static Clay_String ClayWidgets__ArrayItemText(int32_t index, void *userData) {
+    return ((const Clay_String *)userData)[index];
+}
+
+#define CLAY_WIDGETS__NAV_HORIZONTAL (1u << 0) // Left/Right step instead of Up/Down
+#define CLAY_WIDGETS__NAV_WRAP       (1u << 1) // stepping past either end wraps around
+
+// Keyboard navigation over `count` items for a focused list-like widget:
+// Home/End jump to the ends, the arrow keys step (clamping at the ends unless
+// WRAP is set), and - when `text` is given - typing jumps to the next item
+// whose label starts with what was typed, searching from the current item.
+// *index may be -1 for "nothing yet"; the first step then lands on item 0.
+// Returns true when *index changed.
+static bool ClayWidgets__NavigateIndex(ClayWidgets_Context *ctx, uint32_t id, int32_t count, int32_t *index,
+    uint32_t flags, ClayWidgets__ItemTextFunction text, void *userData) {
+    if (count <= 0) {
+        return false;
+    }
+    int32_t before = *index;
+    int32_t current = before < 0 ? -1 : (before >= count ? count - 1 : before);
+    bool horizontal = (flags & CLAY_WIDGETS__NAV_HORIZONTAL) != 0;
+    bool wrap = (flags & CLAY_WIDGETS__NAV_WRAP) != 0;
+
+    if (ctx->input.keyHome) current = 0;
+    if (ctx->input.keyEnd) current = count - 1;
+    if (text && ClayWidgets__TypeAhead(ctx, id)) {
+        for (int32_t i = 0; i < count; ++i) {
+            int32_t candidate = ((current < 0 ? 0 : current) + i) % count;
+            if (ClayWidgets__PrefixMatches(text(candidate, userData), ctx->typeAhead, ctx->typeAheadLength)) {
+                current = candidate;
+                break;
+            }
+        }
+    }
+    if (horizontal ? ctx->input.keyRight : ctx->input.keyDown) {
+        current = current < 0 ? 0 : (current < count - 1 ? current + 1 : (wrap ? 0 : current));
+    }
+    if (horizontal ? ctx->input.keyLeft : ctx->input.keyUp) {
+        current = current <= 0 ? (wrap && current == 0 ? count - 1 : 0) : current - 1;
+    }
+    *index = current;
+    return current != before;
+}
+
 // Register every eligible clip, including those not hovered yet. The pointer
 // can enter a field as its parent scrolls beneath it between frames.
 static void ClayWidgets__RegisterWheelRoute(ClayWidgets_Context *ctx, Clay_ElementId clipId, uint32_t focusId) {
@@ -1045,9 +1193,7 @@ static void ClayWidgets__RegisterWheelRoute(ClayWidgets_Context *ctx, Clay_Eleme
     ctx->wheelRoutes[i].clipId = clipId.id;
     ctx->wheelRoutes[i].focusId = focusId;
     ctx->wheelRoutes[i].focusedPanelId = clipId.id;
-    ctx->wheelRoutes[i].panelId =
-        ctx->scrollPanelDepth > 0 && ctx->scrollPanelDepth <= CLAY_WIDGETS_MAX_SCROLL_NESTING
-            ? ctx->scrollPanelStack[ctx->scrollPanelDepth - 1] : 0;
+    ctx->wheelRoutes[i].panelId = ClayWidgets__CurrentScrollPanel(ctx).id;
 }
 
 // Floating scrollbars may be the only hovered elements. Give the track its
@@ -1068,8 +1214,7 @@ static void ClayWidgets__RegisterScrollbarWheel(ClayWidgets_Context *ctx,
     }
 }
 
-static void ClayWidgets__RegisterWheelFallthrough(ClayWidgets_Context *ctx, Clay_ElementId clipId, bool pointerOver) {
-    (void)pointerOver;
+static void ClayWidgets__RegisterWheelFallthrough(ClayWidgets_Context *ctx, Clay_ElementId clipId) {
     ClayWidgets__RegisterWheelRoute(ctx, clipId, 0);
 }
 
@@ -1100,13 +1245,10 @@ static int32_t ClayWidgets__CursorFromMouse(
     int32_t length,
     float mouseX,
     float contentOriginX,
-    float scrollX,
-    uint16_t fontId,
-    uint16_t fontSize,
-    uint16_t letterSpacing
+    float scrollX
 ) {
     float localX = (mouseX - contentOriginX) + scrollX;
-    return ClayWidgets__FindCursorFromLocalX(ctx, buffer, length, localX, fontId, fontSize, letterSpacing);
+    return ClayWidgets__FindCursorFromLocalX(ctx, buffer, length, localX);
 }
 
 void ClayWidgets_Init(ClayWidgets_Context *ctx, ClayWidgets_Theme theme) {
@@ -1296,6 +1438,37 @@ static void ClayWidgets__FocusRect(ClayWidgets_Context *ctx, Clay_ElementId id) 
 // filled chip, a label that shifts into a pressed edge.
 static bool ClayWidgets__IsBeveled(const ClayWidgets_Context *ctx) {
     return ctx && ctx->theme.edgeStyle == CLAY_WIDGETS_EDGE_STYLE_BEVEL;
+}
+
+// The places where the two looks differ the same way in several widgets are
+// answered here, so those widgets don't each branch on the edge style.
+
+// Thickness of the edge a framed widget draws - a 1px line, or the two bands
+// of a 3D edge - which is how far its content has to stay clear of the frame.
+static uint16_t ClayWidgets__EdgeInset(const ClayWidgets_Context *ctx) {
+    return (uint16_t)(ClayWidgets__IsBeveled(ctx) ? 2 : 1);
+}
+
+// Background of an editable field. Flat themes tint a focused field; a beveled
+// field stays paper white, its sunken edge and focus rectangle carrying the
+// state. Disabled, it flattens toward the surface.
+static Clay_Color ClayWidgets__FieldFill(const ClayWidgets_Context *ctx, bool focused) {
+    if (ctx->disabledDepth) {
+        return ClayWidgets__MixColor(ctx->theme.fieldColor, ctx->theme.surfaceColor, ctx->theme.disabledMix);
+    }
+    return (focused && !ClayWidgets__IsBeveled(ctx)) ? ctx->theme.hoverColor : ctx->theme.fieldColor;
+}
+
+// Fill and label color of the chosen one in a row of toggle buttons (a
+// segment, a pill tab). Flat themes fill it with the accent; a classic one is
+// pushed in and keeps the control face, its sunken edge marking it.
+static ClayWidgets__RowColors ClayWidgets__ToggledColors(const ClayWidgets_Context *ctx) {
+    ClayWidgets__RowColors colors = { ctx->theme.accentColor, ctx->theme.surfaceColor };
+    if (ClayWidgets__IsBeveled(ctx)) {
+        colors.background = ctx->theme.pressedColor;
+        colors.text = ctx->theme.textColor;
+    }
+    return colors;
 }
 
 // The Clay border a widget declares for one of its edges: the usual flat line,
@@ -1536,16 +1709,21 @@ void ClayWidgets_BeginFrame(
     ctx->input = input;
     ctx->shortcutsBlocked = false;
     ctx->activeDeclaredId = 0;
-    ctx->declaredOpenComboId = 0;
+    ctx->popupDeclared = false;
     ctx->releasedActiveId = !input.pointerDown ? ctx->activeId : 0;
     if (!input.pointerDown) ctx->activeId = 0;
     ctx->layoutDimensions = layoutSize;
     ctx->textScratchNext = 0;
     ctx->scrollPanelDepth = 0;
     ctx->tableDepth = 0;
+    ctx->splitDepth = 0;
     ctx->frameErrorFlags = 0;
     ctx->cursor = CLAY_WIDGETS_CURSOR_DEFAULT;
     ctx->overlayDepth = 0;
+    // The focus trap is last frame's topmost modal: widgets declared before a
+    // modal have already registered by the time BeginModal runs, so
+    // registration during this frame's layout checks the previous frame's.
+    ctx->focusTrapId = ctx->modalCount ? ctx->modalIds[ctx->modalCount - 1] : 0;
     ctx->modalCountPrev = ctx->modalCount;
     ctx->modalCount = 0;
     ctx->menuTriggerCountPrev = ctx->menuTriggerCount;
@@ -1556,12 +1734,6 @@ void ClayWidgets_BeginFrame(
     }
     ctx->currentModalId = 0;
     ctx->focusFirst = false;
-    // Roll the focus trap forward: registration during this frame's layout
-    // checks last frame's trap (widgets before the modal in declaration order
-    // have already registered by the time BeginModal runs).
-    ctx->focusTrapPrevId = ctx->focusTrapId;
-    ctx->focusTrapId = 0;
-    ctx->insideFocusTrap = false;
     ctx->animFrame++;
     ctx->elapsedTime += input.deltaTime;
     ClayWidgets__AdvanceFocus(ctx);
@@ -1633,14 +1805,12 @@ Clay_RenderCommandArray ClayWidgets_EndFrame(ClayWidgets_Context *ctx) {
         ctx->focusedId = ctx->modalReturnFocus[ctx->modalCount];
     }
     if (ctx && ctx->activeId != ctx->activeDeclaredId) ctx->activeId = 0;
-    if (ctx && ctx->openComboId != ctx->declaredOpenComboId) ctx->openComboId = 0;
+    // A popup whose owner was not declared this frame has left the screen.
+    if (ctx && !ctx->popupDeclared) ctx->openPopupId = ctx->popupPanelId = 0;
     return result;
 }
-void ClayWidgets_SetClipboardWriteFunction(ClayWidgets_Context *ctx, ClayWidgets_TrySetClipboardTextFunction fn) {
-    if (ctx) ctx->trySetClipboardText = fn;
-}
 
-static void ClayWidgets__ScrollIntoView(ClayWidgets_Context *ctx, Clay_ElementId item, Clay_ElementId panel) {
+static void ClayWidgets__ScrollIntoView(Clay_ElementId item, Clay_ElementId panel) {
     Clay_ElementData box = Clay_GetElementData(item);
     Clay_ElementData viewport = Clay_GetElementData(panel);
     Clay_ScrollContainerData scroll = Clay_GetScrollContainerData(panel);
@@ -1651,7 +1821,6 @@ static void ClayWidgets__ScrollIntoView(ClayWidgets_Context *ctx, Clay_ElementId
     else if (bottom > viewport.boundingBox.height) scroll.scrollPosition->y -= bottom - viewport.boundingBox.height;
     float max = scroll.contentDimensions.height - scroll.scrollContainerDimensions.height;
     scroll.scrollPosition->y = ClayWidgets__Clamp(scroll.scrollPosition->y, max > 0 ? -max : 0, 0);
-    (void)ctx;
 }
 
 static bool ClayWidgets__TypeAhead(ClayWidgets_Context *ctx, uint32_t id) {
@@ -1674,23 +1843,151 @@ static bool ClayWidgets__PrefixMatches(Clay_String text, const char *prefix, int
     return true;
 }
 
-bool ClayWidgets_BeginDisabled(ClayWidgets_Context *ctx) {
-    if (!ctx || ctx->disabledDepth >= 16) return false;
-    int32_t depth = ctx->disabledDepth++;
-    ctx->disabledInputs[depth] = ctx->input;
-    ctx->disabledThemes[depth] = ctx->theme;
-    memset(&ctx->input, 0, sizeof(ctx->input));
-    ctx->input.deltaTime = ctx->disabledInputs[depth].deltaTime;
-    ctx->theme.textColor = ctx->theme.textMutedColor;
-    ctx->theme.accentColor = ClayWidgets__MixColor(ctx->theme.accentColor, ctx->theme.surfaceColor, ctx->theme.disabledMix);
+// Popups ---------------------------------------------------------------------
+//
+// A popup is a floating panel that belongs to an owner widget and goes away
+// when the user is done with it: a combo's dropdown, a menu-bar menu, a context
+// menu. Only one is open at a time (ctx->openPopupId is its owner), so opening
+// one closes any other, and the rules they share live here: how one is
+// dismissed, where it goes on screen, what its panel looks like, and where
+// keyboard focus returns when it closes.
+
+static bool ClayWidgets__PopupIsOpen(const ClayWidgets_Context *ctx, Clay_ElementId owner) {
+    return owner.id != 0 && ctx->openPopupId == owner.id;
+}
+
+// `returnFocusId` takes keyboard focus back when the popup is dismissed with
+// Escape or by choosing an item.
+static void ClayWidgets__OpenPopup(ClayWidgets_Context *ctx, Clay_ElementId owner, uint32_t returnFocusId) {
+    ctx->openPopupId = owner.id;
+    ctx->popupReturnFocus = returnFocusId;
+    ctx->popupDeclared = true;
+    ctx->shortcutsBlocked = true;
+}
+
+static void ClayWidgets__ClosePopup(ClayWidgets_Context *ctx, bool restoreFocus) {
+    if (restoreFocus) {
+        ctx->focusedId = ctx->popupReturnFocus;
+    }
+    ctx->openPopupId = 0;
+    ctx->popupPanelId = 0;
+}
+
+// Call once a frame for an open popup, before declaring its panel: marks it
+// alive for this frame and applies the shared dismissal rules. Escape closes it
+// and hands focus back; a press that lands outside the panel, its scroll bar
+// and `anchor` (the trigger it hangs from - pass a zero id when there is none)
+// closes it and leaves focus wherever the press put it. Returns whether the
+// popup is still open.
+static bool ClayWidgets__KeepPopupOpen(ClayWidgets_Context *ctx, Clay_ElementId panel, Clay_ElementId anchor) {
+    ctx->popupDeclared = true;
+    ctx->shortcutsBlocked = true;
+    if (ctx->input.keyEscape) {
+        ctx->input.keyEscape = false;
+        ClayWidgets__ClosePopup(ctx, true);
+        return false;
+    }
+    if (ctx->input.pointerPressed
+        && !Clay_PointerOver(panel)
+        && !Clay_PointerOver(ClayWidgets__ChildId(panel, CLAY_STRING("ClayWidgetsScrollBarTrack"), 0))
+        && !(anchor.id && Clay_PointerOver(anchor))) {
+        ClayWidgets__ClosePopup(ctx, false);
+        return false;
+    }
     return true;
 }
 
+// Where a popup hanging off `anchor` goes. It opens below the anchor, or above
+// when it doesn't fit below and there is more room above; `maxHeight` is the
+// room on the chosen side and `shiftX` slides it left to stay inside the
+// layout's right edge. Works from last frame's boxes, falling back to the
+// estimates on the frame the popup opens.
+typedef struct ClayWidgets__PopupPlacement {
+    bool up;
+    float maxHeight;
+    float shiftX;
+    float anchorWidth;
+} ClayWidgets__PopupPlacement;
+
+static ClayWidgets__PopupPlacement ClayWidgets__PlacePopup(const ClayWidgets_Context *ctx, Clay_ElementId anchor,
+    Clay_ElementId panel, float estimatedWidth, float estimatedHeight, float gap) {
+    ClayWidgets__PopupPlacement placement = { false, ctx->layoutDimensions.height, 0.0f, 0.0f };
+    Clay_ElementData anchorData = Clay_GetElementData(anchor);
+    Clay_ElementData panelData = Clay_GetElementData(panel);
+    if (!anchorData.found) {
+        return placement;
+    }
+    float width = panelData.found ? panelData.boundingBox.width : estimatedWidth;
+    float height = panelData.found ? panelData.boundingBox.height : estimatedHeight;
+    float spaceAbove = anchorData.boundingBox.y - gap;
+    float spaceBelow = ctx->layoutDimensions.height - (anchorData.boundingBox.y + anchorData.boundingBox.height) - gap;
+    placement.up = spaceBelow < height && spaceAbove > spaceBelow;
+    placement.maxHeight = fmaxf(1.0f, placement.up ? spaceAbove : spaceBelow);
+    placement.shiftX = fminf(0.0f, ctx->layoutDimensions.width - anchorData.boundingBox.x - width);
+    placement.anchorWidth = anchorData.boundingBox.width;
+    return placement;
+}
+
+// The standard look of a popup's panel: a bordered plate in the alternate
+// surface color whose items stack vertically and scroll when they don't fit.
+// The caller fills in sizing, padding and where it floats (and may restyle it)
+// before handing it to ClayWidgets__BeginPopupPanel.
+static Clay_ElementDeclaration ClayWidgets__PopupPanelDeclaration(const ClayWidgets_Context *ctx) {
+    Clay_ElementDeclaration declaration = CLAY__INIT(Clay_ElementDeclaration) CLAY__DEFAULT_STRUCT;
+    declaration.layout.layoutDirection = CLAY_TOP_TO_BOTTOM;
+    declaration.backgroundColor = ctx->theme.surfaceAltColor;
+    declaration.cornerRadius = CLAY_CORNER_RADIUS((float)ctx->theme.radiusSm);
+    declaration.clip.vertical = true;
+    declaration.border = ClayWidgets__Border(ctx, ctx->theme.borderColor);
+    return declaration;
+}
+
+// Opens a popup's panel on its own overlay layer, raised and shadowed. Declare
+// the items, then call ClayWidgets__EndPopupPanel. Returns false (and opens
+// nothing) when the overlay stack is full.
+static bool ClayWidgets__BeginPopupPanel(ClayWidgets_Context *ctx, Clay_ElementId panel, Clay_ElementDeclaration declaration) {
+    if (!ClayWidgets__PushOverlay(ctx, 300)) {
+        return false;
+    }
+    ctx->popupPanelId = panel.id;
+    ClayWidgets_SetEdge(ctx, panel, CLAY_WIDGETS_EDGE_RAISED);
+    ClayWidgets_SetShadow(ctx, panel);
+    declaration.floating.zIndex = ClayWidgets__OverlayZ(ctx, 0);
+    ClayWidgets__BeginScrollElement(panel, declaration);
+    return true;
+}
+
+static void ClayWidgets__EndPopupPanel(ClayWidgets_Context *ctx) {
+    ClayWidgets__EndElement();
+    ClayWidgets__PopOverlay(ctx);
+}
+
+// disabledDepth counts the scopes open at or inside the one that disabled; an
+// enabled scope outside any disabled one leaves no trace, which is why End can
+// tell the two apart without a stack. Input and theme are swapped once, by the
+// outermost disabling scope.
+void ClayWidgets_BeginDisabled(ClayWidgets_Context *ctx, bool disabled) {
+    if (!ctx) return;
+    if (ctx->disabledDepth > 0) {
+        ctx->disabledDepth++;
+        return;
+    }
+    if (!disabled) return;
+    ctx->disabledDepth = 1;
+    ctx->enabledInput = ctx->input;
+    ctx->enabledTheme = ctx->theme;
+    memset(&ctx->input, 0, sizeof(ctx->input));
+    ctx->input.deltaTime = ctx->enabledInput.deltaTime;
+    ctx->theme.textColor = ctx->theme.textMutedColor;
+    ctx->theme.accentColor = ClayWidgets__MixColor(ctx->theme.accentColor, ctx->theme.surfaceColor, ctx->theme.disabledMix);
+}
+
 void ClayWidgets_EndDisabled(ClayWidgets_Context *ctx) {
-    if (!ctx || !ctx->disabledDepth) return;
-    int32_t depth = --ctx->disabledDepth;
-    ctx->input = ctx->disabledInputs[depth];
-    ctx->theme = ctx->disabledThemes[depth];
+    if (!ctx || ctx->disabledDepth == 0) return;
+    if (--ctx->disabledDepth == 0) {
+        ctx->input = ctx->enabledInput;
+        ctx->theme = ctx->enabledTheme;
+    }
 }
 
 #endif

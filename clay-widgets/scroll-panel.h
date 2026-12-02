@@ -12,7 +12,7 @@
 //
 //   ClayWidgets_BeginScrollPanel(ctx, id, options);
 //   ... child widgets ...
-//   ClayWidgets_EndScrollPanel(ctx, id);
+//   ClayWidgets_EndScrollPanel(ctx);
 //
 // Note: scroll panels are not designed to be nested inside one another.
 Clay_ElementId ClayWidgets_BeginScrollPanel(
@@ -20,12 +20,12 @@ Clay_ElementId ClayWidgets_BeginScrollPanel(
     Clay_ElementId id,
     ClayWidgets_ScrollPanelOptions options
 );
-void ClayWidgets_EndScrollPanel(ClayWidgets_Context *ctx, Clay_ElementId id);
+void ClayWidgets_EndScrollPanel(ClayWidgets_Context *ctx);
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 
 static Clay_ElementId ClayWidgets__ScrollPanelContentId(Clay_ElementId id) {
-    return Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsScrollPanelContent"), id.id);
+    return ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsScrollPanelContent"), 0);
 }
 
 Clay_ElementId ClayWidgets_BeginScrollPanel(
@@ -40,10 +40,7 @@ Clay_ElementId ClayWidgets_BeginScrollPanel(
 
     // Record this panel's scroll container so clip widgets nested inside it (a
     // table, a text field) can forward a swallowed wheel back to it.
-    if (ctx->scrollPanelDepth < CLAY_WIDGETS_MAX_SCROLL_NESTING) {
-        ctx->scrollPanelStack[ctx->scrollPanelDepth] = contentId.id;
-    }
-    ctx->scrollPanelDepth++;
+    ClayWidgets__PushScrollPanel(ctx, contentId);
 
     uint16_t fadeMargin = options.fadeMargin > 0 ? options.fadeMargin : ctx->theme.spacing.lg;
     uint16_t padding = options.padding > 0 ? options.padding : ctx->theme.spacing.md;
@@ -80,14 +77,14 @@ Clay_ElementId ClayWidgets_BeginScrollPanel(
     return contentId;
 }
 
-void ClayWidgets_EndScrollPanel(ClayWidgets_Context *ctx, Clay_ElementId id) {
+void ClayWidgets_EndScrollPanel(ClayWidgets_Context *ctx) {
     if (!ctx) {
         return;
     }
-    if (ctx->scrollPanelDepth > 0) {
-        ctx->scrollPanelDepth--;
-    }
-    ClayWidgets_ScrollBar(ctx, ClayWidgets__ScrollPanelContentId(id));
+    // The panel being closed is the innermost open scroll container.
+    Clay_ElementId contentId = ClayWidgets__CurrentScrollPanel(ctx);
+    ClayWidgets__PopScrollPanel(ctx);
+    ClayWidgets_ScrollBar(ctx, contentId);
     ClayWidgets__EndElement(); // inner clip content
     ClayWidgets__EndElement(); // outer surface
 }

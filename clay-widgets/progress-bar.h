@@ -29,7 +29,7 @@ void ClayWidgets_ProgressBar(
     // The trough is a well the fill sits in. Its padding has to clear the 3D
     // edge, or a full bar would paint over the inner band.
     Clay_ElementId troughId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsProgressTrough"), 0);
-    uint16_t troughInset = ClayWidgets__IsBeveled(ctx) ? 2 : 1;
+    uint16_t troughInset = ClayWidgets__EdgeInset(ctx);
     ClayWidgets_SetEdge(ctx, troughId, CLAY_WIDGETS_EDGE_SUNKEN);
 
     CLAY(id, {

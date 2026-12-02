@@ -8,23 +8,31 @@
 // A card / group box: a bordered, padded surface with an optional title header
 // and a separator, used to group related controls. Begin/End wrap the body:
 //
-//   ClayWidgets_BeginCard(&ui, CLAY_ID("Network"), CLAY_STRING("Network"));
+//   ClayWidgets_BeginCard(&ui, CLAY_ID("Network"), CLAY_STRING("Network"), {});
 //   ClayWidgets_Checkbox(&ui, CLAY_ID("Wifi"), CLAY_STRING("Wi-Fi"), &wifi);
 //   ClayWidgets_Slider(&ui, CLAY_ID("Bw"), bw, opts);
-//   ClayWidgets_EndCard(&ui, CLAY_ID("Network"));
+//   ClayWidgets_EndCard(&ui);
 //
 // Pass an empty title for an untitled panel (no header row or separator).
-// BeginCard grows to its parent's width and fits its content's height;
-// BeginCardEx takes explicit sizing.
-void ClayWidgets_BeginCardEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, Clay_SizingAxis width, Clay_SizingAxis height);
-void ClayWidgets_BeginCard(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title);
-void ClayWidgets_EndCard(ClayWidgets_Context *ctx, Clay_ElementId id);
+typedef struct ClayWidgets_CardOptions {
+    // Zero-initialized, a card grows to its parent's width and fits its
+    // content's height. Set either axis to size it explicitly (a zero width
+    // always means "grow", so ask for a fitted width with a non-zero minimum).
+    Clay_SizingAxis width;
+    Clay_SizingAxis height;
+} ClayWidgets_CardOptions;
+void ClayWidgets_BeginCard(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, ClayWidgets_CardOptions options);
+void ClayWidgets_EndCard(ClayWidgets_Context *ctx);
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 
-void ClayWidgets_BeginCardEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, Clay_SizingAxis width, Clay_SizingAxis height) {
+void ClayWidgets_BeginCard(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, ClayWidgets_CardOptions options) {
     if (!ctx) {
         return;
+    }
+    Clay_SizingAxis width = options.width;
+    if (width.type == CLAY__SIZING_TYPE_FIT && width.size.minMax.min == 0.0f && width.size.minMax.max == 0.0f) {
+        width = CLAY_SIZING_GROW(0);
     }
 
     // A card is the panel a classic dialog groups its controls on: raised out
@@ -32,7 +40,7 @@ void ClayWidgets_BeginCardEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_S
     ClayWidgets_SetEdge(ctx, id, CLAY_WIDGETS_EDGE_RAISED);
     ClayWidgets__BeginElement(id, CLAY__INIT(Clay_ElementDeclaration) {
         .layout = {
-            .sizing = { .width = width, .height = height },
+            .sizing = { .width = width, .height = options.height },
             .padding = CLAY_PADDING_ALL(ctx->theme.spacing.lg),
             .childGap = ctx->theme.spacing.md,
             .layoutDirection = CLAY_TOP_TO_BOTTOM,
@@ -54,12 +62,7 @@ void ClayWidgets_BeginCardEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_S
     }
 }
 
-void ClayWidgets_BeginCard(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title) {
-    ClayWidgets_BeginCardEx(ctx, id, title, CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0, 0));
-}
-
-void ClayWidgets_EndCard(ClayWidgets_Context *ctx, Clay_ElementId id) {
-    (void)id;
+void ClayWidgets_EndCard(ClayWidgets_Context *ctx) {
     if (!ctx) {
         return;
     }

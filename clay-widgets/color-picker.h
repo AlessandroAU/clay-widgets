@@ -82,8 +82,8 @@ static void ClayWidgets__ColorSync(ClayWidgets__ColorState *state, Clay_Color c)
 
 // Shared interaction for the 2D spectrum and the vertical luminance strip.
 static bool ClayWidgets__ColorDrag(ClayWidgets_Context *ctx, Clay_ElementId id,
-    float *x, float *y, bool vertical, bool disabled) {
-    if (disabled) {
+    float *x, float *y, bool vertical) {
+    if (ctx->disabledDepth) {
         if (ctx->activeId == id.id) ctx->activeId = 0;
         if (ctx->focusedId == id.id) ctx->focusedId = 0;
         return false;
@@ -135,7 +135,7 @@ static void ClayWidgets__ColorMarker(ClayWidgets_Context *ctx, Clay_ElementId pa
 }
 
 static void ClayWidgets__ColorPalette(ClayWidgets_Context *ctx, Clay_ElementId id,
-    Clay_Color *color, bool disabled, ClayWidgets__ColorState *state) {
+    Clay_Color *color, ClayWidgets__ColorState *state) {
     ClayWidgets_Label(ctx, CLAY_STRING("Basic colours"));
     static const uint32_t palette[CLAY_WIDGETS__COLOR_PALETTE_ROWS * CLAY_WIDGETS__COLOR_PALETTE_COLUMNS] = {
         0xff8080,0xffff80,0x80ff80,0x00ff80,0x80ffff,0x0080ff,0xff80c0,0xff80ff,
@@ -146,8 +146,7 @@ static void ClayWidgets__ColorPalette(ClayWidgets_Context *ctx, Clay_ElementId i
         0x000000,0x808000,0x808040,0x808080,0x408080,0xc0c0c0,0x400040,0xffffff,
     };
     Clay_ElementId paletteId = ClayWidgets__ChildId(id, CLAY_STRING("Palette"), 0);
-    bool focused = !disabled && ClayWidgets__RegisterFocusable(ctx, paletteId, false);
-    if (disabled && ctx->focusedId == paletteId.id) ctx->focusedId = 0;
+    bool focused = ClayWidgets__RegisterFocusable(ctx, paletteId, false);
     if (focused) {
         int index = state->paletteIndex;
         if (ctx->input.keyLeft && index % CLAY_WIDGETS__COLOR_PALETTE_COLUMNS > 0) --index;
@@ -171,9 +170,9 @@ static void ClayWidgets__ColorPalette(ClayWidgets_Context *ctx, Clay_ElementId i
                     uint32_t rgb = palette[index];
                     Clay_Color swatch = {(float)(rgb >> 16), (float)((rgb >> 8) & 255), (float)(rgb & 255), 255};
                     Clay_ElementId swatchId = ClayWidgets__ChildId(id, CLAY_STRING("Swatch"), index);
-                    ClayWidgets__ButtonInteraction interaction = ClayWidgets__InteractButton(ctx, swatchId, disabled, paletteId);
+                    ClayWidgets__Interaction interaction = ClayWidgets__InteractButton(ctx, swatchId, paletteId);
                     if (interaction.over && ctx->input.pointerPressed) state->paletteIndex = index;
-                    bool highlighted = !disabled && ctx->focusedId == paletteId.id && state->paletteIndex == index;
+                    bool highlighted = ctx->focusedId == paletteId.id && state->paletteIndex == index;
                     if (interaction.clicked || (highlighted && ClayWidgets__ActivateFocused(ctx, paletteId))) {
                         swatch.a = color->a;
                         *color = swatch;
@@ -188,7 +187,7 @@ static void ClayWidgets__ColorPalette(ClayWidgets_Context *ctx, Clay_ElementId i
                         .backgroundColor = swatch,
                         .border = ClayWidgets__Border(ctx, highlighted || selected ? ctx->theme.focusRingColor : ctx->theme.borderColor),
                     }) {}
-                    ClayWidgets__Describe(ctx, swatchId, CLAY_WIDGETS_ROLE_BUTTON, CLAY_STRING("Basic colour"), selected, disabled);
+                    ClayWidgets__Describe(ctx, swatchId, CLAY_WIDGETS_ROLE_BUTTON, CLAY_STRING("Basic colour"), selected, false);
                 }
             }
         }
@@ -197,12 +196,12 @@ static void ClayWidgets__ColorPalette(ClayWidgets_Context *ctx, Clay_ElementId i
 }
 
 static void ClayWidgets__ColorSpectrum(ClayWidgets_Context *ctx, Clay_ElementId id,
-    Clay_Color *color, bool disabled, ClayWidgets__ColorState *state) {
+    Clay_Color *color, ClayWidgets__ColorState *state) {
     ClayWidgets_Label(ctx, CLAY_STRING("Hue / saturation"));
     Clay_ElementId spectrum = ClayWidgets__ChildId(id, CLAY_STRING("Spectrum"), 0);
     Clay_ElementId luminance = ClayWidgets__ChildId(id, CLAY_STRING("Luminance"), 0);
-    bool edit = ClayWidgets__ColorDrag(ctx, spectrum, &state->hue, &state->saturation, false, disabled);
-    edit |= ClayWidgets__ColorDrag(ctx, luminance, &state->hue, &state->lightness, true, disabled);
+    bool edit = ClayWidgets__ColorDrag(ctx, spectrum, &state->hue, &state->saturation, false);
+    edit |= ClayWidgets__ColorDrag(ctx, luminance, &state->hue, &state->lightness, true);
     if (edit) *color = ClayWidgets__HslColor(state->hue, state->saturation, state->lightness, color->a);
     CLAY_AUTO_ID({ .layout = {
         .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIXED(ClayWidgets__ColorSpectrumHeight) }, .childGap = 12,
@@ -233,8 +232,8 @@ static void ClayWidgets__ColorSpectrum(ClayWidgets_Context *ctx, Clay_ElementId 
             ClayWidgets__ColorMarker(ctx, luminance, 0, state->lightness, true);
         }
     }
-    ClayWidgets__Describe(ctx, spectrum, CLAY_WIDGETS_ROLE_SLIDER, CLAY_STRING("Hue and saturation"), false, disabled);
-    ClayWidgets__Describe(ctx, luminance, CLAY_WIDGETS_ROLE_SLIDER, CLAY_STRING("Luminance"), false, disabled);
+    ClayWidgets__Describe(ctx, spectrum, CLAY_WIDGETS_ROLE_SLIDER, CLAY_STRING("Hue and saturation"), false, false);
+    ClayWidgets__Describe(ctx, luminance, CLAY_WIDGETS_ROLE_SLIDER, CLAY_STRING("Luminance"), false, false);
 }
 
 typedef struct ClayWidgets__HexState {
@@ -255,7 +254,8 @@ static bool ClayWidgets__HexText(const char *text, int32_t length, void *data) {
 }
 
 static void ClayWidgets__ColorHex(ClayWidgets_Context *ctx, Clay_ElementId id,
-    Clay_Color *color, bool alpha, bool disabled, ClayWidgets__ColorState *state) {
+    Clay_Color *color, bool alpha, ClayWidgets__ColorState *state) {
+    bool disabled = ctx->disabledDepth > 0;
     ClayWidgets__HexState *hex = (ClayWidgets__HexState *)ClayWidgets_GetState(ctx, id.id, sizeof(ClayWidgets__HexState));
     if (!hex) return;
     if (hex->initialized && ctx->animFrame - hex->frame > 1) {
@@ -274,7 +274,7 @@ static void ClayWidgets__ColorHex(ClayWidgets_Context *ctx, Clay_ElementId id,
     }
     ClayWidgets_EditResult result = {0};
     ClayWidgets_TextInputOptions options = {0};
-    options.disabled = disabled; options.validate = ClayWidgets__HexText;
+    options.validate = ClayWidgets__HexText;
     options.validationUserData = &alpha; options.result = &result;
     ClayWidgets_TextInput(ctx, id, alpha ? CLAY_STRING("Hex (RRGGBBAA)") : CLAY_STRING("Hex (RRGGBB)"), hex->text, sizeof(hex->text), options);
     bool focused = !disabled && ctx->focusedId == id.id;
@@ -292,7 +292,7 @@ static void ClayWidgets__ColorHex(ClayWidgets_Context *ctx, Clay_ElementId id,
 }
 
 static void ClayWidgets__ColorControls(ClayWidgets_Context *ctx, Clay_ElementId id,
-    Clay_Color *color, ClayWidgets_ColorPickerOptions options, bool narrow, bool disabled, ClayWidgets__ColorState *state) {
+    Clay_Color *color, ClayWidgets_ColorPickerOptions options, bool narrow, ClayWidgets__ColorState *state) {
     float channels[4] = {color->r, color->g, color->b, color->a};
     Clay_String labels[3] = {CLAY_STRING("Red"), CLAY_STRING("Green"), CLAY_STRING("Blue")};
     CLAY_AUTO_ID({ .layout = {
@@ -306,7 +306,7 @@ static void ClayWidgets__ColorControls(ClayWidgets_Context *ctx, Clay_ElementId 
             for (int i = 0; i < 3; ++i) {
                 int32_t value = (int32_t)roundf(ClayWidgets__ColorChannel(channels[i]));
                 if (ClayWidgets_NumberInput(ctx, ClayWidgets__ChildId(id, CLAY_STRING("Channel"), i), labels[i], &value,
-                    CLAY__INIT(ClayWidgets_NumberInputOptions) {0, 255, 1, disabled})) {
+                    CLAY__INIT(ClayWidgets_NumberInputOptions) {0, 255, 1, false})) {
                     channels[i] = (float)value;
                     *color = CLAY__INIT(Clay_Color) {channels[0], channels[1], channels[2], channels[3]};
                     ClayWidgets__ColorSync(state, *color);
@@ -330,19 +330,19 @@ static void ClayWidgets__ColorControls(ClayWidgets_Context *ctx, Clay_ElementId 
                 int32_t limit = i == 0 ? 360 : 100;
                 int32_t value = (int32_t)roundf(*hsl[i] * limit);
                 if (ClayWidgets_NumberInput(ctx, ClayWidgets__ChildId(id, CLAY_STRING("HSL"), i), hslLabels[i], &value,
-                    CLAY__INIT(ClayWidgets_NumberInputOptions) {0, limit, 1, disabled})) {
+                    CLAY__INIT(ClayWidgets_NumberInputOptions) {0, limit, 1, false})) {
                     *hsl[i] = (float)value / limit;
                     *color = ClayWidgets__HslColor(state->hue, state->saturation, state->lightness, color->a);
                 }
             }
         }
     }
-    ClayWidgets__ColorHex(ctx, ClayWidgets__ChildId(id, CLAY_STRING("Hex"), 0), color, options.showAlpha, disabled, state);
+    ClayWidgets__ColorHex(ctx, ClayWidgets__ChildId(id, CLAY_STRING("Hex"), 0), color, options.showAlpha, state);
     if (options.showAlpha) {
         ClayWidgets_Label(ctx, CLAY_STRING("Alpha"));
         float alphaValue = ClayWidgets__ColorChannel(color->a);
         if (ClayWidgets_Slider(ctx, ClayWidgets__ChildId(id, CLAY_STRING("Channel"), 3), &alphaValue,
-            CLAY__INIT(ClayWidgets_SliderOptions) {0,255,1,true,0,disabled}) && !disabled) color->a = alphaValue;
+            CLAY__INIT(ClayWidgets_SliderOptions) {0,255,1,true,0,false}) && !ctx->disabledDepth) color->a = alphaValue;
     }
 
 }
@@ -390,7 +390,8 @@ static void ClayWidgets__ColorPreview(ClayWidgets_Context *ctx, Clay_ElementId i
 
 static bool ClayWidgets__ColorPanel(ClayWidgets_Context *ctx, Clay_ElementId id,
     Clay_Color *color, ClayWidgets_ColorPickerOptions options, ClayWidgets__ColorState *state, const Clay_Color *original) {
-    bool disabled = options.disabled || ctx->disabledDepth > 0;
+    ClayWidgets_BeginDisabled(ctx, options.disabled);
+    bool disabled = ctx->disabledDepth > 0;
     Clay_Color before = *color;
     if (!disabled) {
         color->r = ClayWidgets__ColorChannel(color->r);
@@ -413,16 +414,16 @@ static bool ClayWidgets__ColorPanel(ClayWidgets_Context *ctx, Clay_ElementId id,
                 .sizing = { .width = narrow ? CLAY_SIZING_GROW(0) : CLAY_SIZING_FIXED(200), .height = CLAY_SIZING_FIT(0) },
                 .childGap = ctx->theme.spacing.sm, .layoutDirection = CLAY_TOP_TO_BOTTOM,
             } }) {
-                ClayWidgets__ColorPalette(ctx, id, color, disabled, state);
+                ClayWidgets__ColorPalette(ctx, id, color, state);
             }
             CLAY_AUTO_ID({ .layout = {
                 .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIT(0) },
                 .childGap = ctx->theme.spacing.sm, .layoutDirection = CLAY_TOP_TO_BOTTOM,
             } }) {
-                ClayWidgets__ColorSpectrum(ctx, id, color, disabled, state);
+                ClayWidgets__ColorSpectrum(ctx, id, color, state);
             }
         }
-        ClayWidgets__ColorControls(ctx, id, color, options, narrow, disabled, state);
+        ClayWidgets__ColorControls(ctx, id, color, options, narrow, state);
         CLAY_AUTO_ID({ .layout = {
             .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIT(0) }, .childGap = ctx->theme.spacing.sm,
         } }) {
@@ -437,6 +438,7 @@ static bool ClayWidgets__ColorPanel(ClayWidgets_Context *ctx, Clay_ElementId id,
         }
     }
     state->last = *color;
+    ClayWidgets_EndDisabled(ctx);
     return !disabled && !ClayWidgets__ColorEqual(before, *color);
 }
 
@@ -446,10 +448,13 @@ bool ClayWidgets_ColorPicker(ClayWidgets_Context *ctx, Clay_ElementId id,
     ClayWidgets__ColorState *state = (ClayWidgets__ColorState *)ClayWidgets_GetState(ctx, id.id, sizeof(ClayWidgets__ColorState));
     if (!state) return false;
     if (options.inlinePanel) return ClayWidgets__ColorPanel(ctx, id, color, options, state, NULL);
-    bool disabled = options.disabled || ctx->disabledDepth > 0;
-    if (disabled) state->open = false;
+    ClayWidgets_BeginDisabled(ctx, options.disabled);
+    if (ctx->disabledDepth) state->open = false;
     Clay_ElementId trigger = ClayWidgets__ChildId(id, CLAY_STRING("Trigger"), 0);
-    ClayWidgets__ButtonInteraction interaction = ClayWidgets__InteractButton(ctx, trigger, disabled, trigger);
+    // The trigger button is the picker's focus stop, so a focus request for
+    // the picker itself lands there.
+    if (ctx->requestedFocusId == id.id) ctx->requestedFocusId = trigger.id;
+    ClayWidgets__Interaction interaction = ClayWidgets__InteractButton(ctx, trigger, trigger);
     bool over = interaction.over;
     bool focused = interaction.focused;
     Clay_Color *original = (Clay_Color *)ClayWidgets_GetState(ctx,
@@ -477,28 +482,26 @@ bool ClayWidgets_ColorPicker(ClayWidgets_Context *ctx, Clay_ElementId id,
             .backgroundColor = *color,
             .border = ClayWidgets__Border(ctx, ctx->theme.borderColor),
         }) {}
-        CLAY_TEXT(CLAY_STRING("Choose colour..."), {
-            .textColor = disabled ? ctx->theme.textMutedColor : ctx->theme.textColor,
-            .fontId = ctx->theme.fontBody, .fontSize = ctx->theme.fontSizeBody,
-        });
+        ClayWidgets__Text(ctx, CLAY_STRING("Choose colour..."), ctx->theme.textColor);
     }
-    ClayWidgets__Describe(ctx, trigger, CLAY_WIDGETS_ROLE_BUTTON, CLAY_STRING("Choose colour"), false, disabled);
+    ClayWidgets__Describe(ctx, trigger, CLAY_WIDGETS_ROLE_BUTTON, CLAY_STRING("Choose colour"), false, false);
+    ClayWidgets_EndDisabled(ctx);
     bool changed = false;
     Clay_ElementId dialog = ClayWidgets__ChildId(id, CLAY_STRING("Dialog"), 0);
-    if (ClayWidgets_BeginModalEx(ctx, dialog, CLAY_STRING("Colour"), &state->open, CLAY__INIT(ClayWidgets_ModalOptions) {true, 640})) {
+    if (ClayWidgets_BeginModal(ctx, dialog, CLAY_STRING("Colour"), &state->open, CLAY__INIT(ClayWidgets_ModalOptions) {true, 640})) {
         Clay_ElementId scroll = ClayWidgets__ChildId(id, CLAY_STRING("Scroll"), 0);
         ClayWidgets_BeginScrollPanel(ctx, scroll, CLAY__INIT(ClayWidgets_ScrollPanelOptions) {
             CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0, fmaxf(40, ctx->layoutDimensions.height - 180)),
             1, ctx->theme.spacing.sm, ctx->theme.spacing.sm});
         ClayWidgets__ColorPanel(ctx, ClayWidgets__ChildId(id, CLAY_STRING("Panel"), 0), &state->draft, options, state, original);
-        ClayWidgets_EndScrollPanel(ctx, scroll);
+        ClayWidgets_EndScrollPanel(ctx);
         CLAY_AUTO_ID({ .layout = { .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIT(0) }, .childGap = ctx->theme.spacing.sm, .childAlignment = { .x = CLAY_ALIGN_X_RIGHT } } }) {
-            if (ClayWidgets_Button(ctx, ClayWidgets__ChildId(id, CLAY_STRING("Cancel"), 0), CLAY_STRING("Cancel"))) state->open = false;
-            if (ClayWidgets_ButtonEx(ctx, ClayWidgets__ChildId(id, CLAY_STRING("OK"), 0), CLAY_STRING("OK"), CLAY__INIT(ClayWidgets_ButtonOptions) {CLAY_WIDGETS_BUTTON_PRIMARY, false})) {
+            if (ClayWidgets_Button(ctx, ClayWidgets__ChildId(id, CLAY_STRING("Cancel"), 0), CLAY_STRING("Cancel"), CLAY__INIT(ClayWidgets_ButtonOptions) CLAY__DEFAULT_STRUCT)) state->open = false;
+            if (ClayWidgets_Button(ctx, ClayWidgets__ChildId(id, CLAY_STRING("OK"), 0), CLAY_STRING("OK"), CLAY__INIT(ClayWidgets_ButtonOptions) {CLAY_WIDGETS_BUTTON_PRIMARY, false})) {
                 changed = !ClayWidgets__ColorEqual(*color, state->draft); *color = state->draft; state->open = false;
             }
         }
-        ClayWidgets_EndModal(ctx, dialog);
+        ClayWidgets_EndModal(ctx);
     }
     return changed;
 }

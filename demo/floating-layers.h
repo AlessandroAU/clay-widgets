@@ -9,17 +9,15 @@ namespace {
 static void DrawFloatingLayers(ClayWidgets_Context &ui, DemoState &s) {
     ClayWidgets_ModalOptions popupOptions = {s.galleryModalDraggable, 440};
     auto popupId = CLAY_ID("GalleryPopup");
-    if (ClayWidgets_BeginModalEx(&ui, popupId,
-            s.galleryModalDraggable ? CLAY_STRING("Draggable popup") : CLAY_STRING("Fixed popup"),
-            &s.showGalleryModal, popupOptions)) {
+    if (ClayWidgets_BeginModal(&ui, popupId, s.galleryModalDraggable ? CLAY_STRING("Draggable popup") : CLAY_STRING("Fixed popup"), &s.showGalleryModal, popupOptions)) {
         ClayWidgets_Label(&ui, s.galleryModalDraggable
             ? CLAY_STRING("Drag the title bar to move this dialog.")
             : CLAY_STRING("This dialog stays centered in the window."));
         static char popupName[128] = "New project";
         ClayWidgets_TextInput(&ui, CLAY_ID("PopupName"), CLAY_STRING("Project name"), popupName, sizeof(popupName), {});
         MutedLabel(ui, CLAY_STRING("Press Escape, click outside, or use Close to dismiss."));
-        if (ClayWidgets_Button(&ui, CLAY_ID("PopupDone"), CLAY_STRING("Close"))) s.showGalleryModal = false;
-        ClayWidgets_EndModal(&ui, popupId);
+        if (ClayWidgets_Button(&ui, CLAY_ID("PopupDone"), CLAY_STRING("Close"), {})) s.showGalleryModal = false;
+        ClayWidgets_EndModal(&ui);
     }
     if (ClayWidgets_BeginContextMenu(&ui, CLAY_ID("TaskMenu"))) {
         bool valid = s.contextTask >= 0 && s.contextTask < s.taskCount;
@@ -40,7 +38,7 @@ static void DrawFloatingLayers(ClayWidgets_Context &ui, DemoState &s) {
         } else {
             ClayWidgets_MenuItem(&ui, CLAY_ID("TaskMenuNone"), CLAY_STRING("(no task)"));
         }
-        ClayWidgets_EndContextMenu(&ui, CLAY_ID("TaskMenu"));
+        ClayWidgets_EndContextMenu(&ui);
     }
 
     if (ClayWidgets_BeginContextMenu(&ui, CLAY_ID("GalleryMenu"))) {
@@ -57,10 +55,10 @@ static void DrawFloatingLayers(ClayWidgets_Context &ui, DemoState &s) {
         if (ClayWidgets_MenuItem(&ui, CLAY_ID("CtxProps"), CLAY_STRING("Properties..."))) {
             SetStatus(s, "Context: Properties");
         }
-        ClayWidgets_EndContextMenu(&ui, CLAY_ID("GalleryMenu"));
+        ClayWidgets_EndContextMenu(&ui);
     }
 
-    if (ClayWidgets_BeginModal(&ui, CLAY_ID("ConfirmDeleteModal"), CLAY_STRING("Delete task?"), &s.showDeleteModal)) {
+    if (ClayWidgets_BeginModal(&ui, CLAY_ID("ConfirmDeleteModal"), CLAY_STRING("Delete task?"), &s.showDeleteModal, {})) {
         int32_t target = (s.deleteTarget >= 0 && s.deleteTarget < s.taskCount)
             ? s.deleteTarget
             : (s.taskCount > 0 ? s.selectedTask : -1);
@@ -79,11 +77,10 @@ static void DrawFloatingLayers(ClayWidgets_Context &ui, DemoState &s) {
                 .layoutDirection = CLAY_LEFT_TO_RIGHT,
             },
         }) {
-            if (ClayWidgets_Button(&ui, CLAY_ID("ModalCancel"), CLAY_STRING("Cancel"))) {
+            if (ClayWidgets_Button(&ui, CLAY_ID("ModalCancel"), CLAY_STRING("Cancel"), {})) {
                 s.showDeleteModal = false;
             }
-            if (ClayWidgets_ButtonEx(&ui, CLAY_ID("ModalDelete"), CLAY_STRING("Delete"),
-                    ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_DANGER, target < 0})) {
+            if (ClayWidgets_Button(&ui, CLAY_ID("ModalDelete"), CLAY_STRING("Delete"), ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_DANGER, target < 0})) {
                 SetStatus(s, "Deleted: %s", s.tasks[target].title);
                 s.pendingDelete = target;
                 s.showDeleteModal = false;
@@ -91,7 +88,7 @@ static void DrawFloatingLayers(ClayWidgets_Context &ui, DemoState &s) {
             }
         }
 
-        ClayWidgets_EndModal(&ui, CLAY_ID("ConfirmDeleteModal"));
+        ClayWidgets_EndModal(&ui);
     }
 }
 

@@ -73,8 +73,8 @@ static void ClayWidgets__ScrollBarAt(
     float thumbTravel = trackInnerHeight - scrollBarHeight;
     float scrollBarY = scrollProgress * thumbTravel;
 
-    Clay_ElementId scrollBarTrackId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsScrollBarTrack"), scrollContainerId.id);
-    Clay_ElementId scrollBarId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsScrollBarThumb"), scrollContainerId.id);
+    Clay_ElementId scrollBarTrackId = ClayWidgets__ChildId(scrollContainerId, CLAY_STRING("ClayWidgetsScrollBarTrack"), 0);
+    Clay_ElementId scrollBarId = ClayWidgets__ChildId(scrollContainerId, CLAY_STRING("ClayWidgetsScrollBarThumb"), 0);
     ClayWidgets__RegisterScrollbarWheel(ctx, scrollBarTrackId, scrollContainerId);
     ClayWidgets__KeepPointerCapture(ctx, scrollBarId);
     bool overThumb = Clay_PointerOver(scrollBarId);

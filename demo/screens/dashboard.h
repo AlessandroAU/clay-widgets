@@ -7,14 +7,14 @@
 namespace {
 
 static void StatCard(ClayWidgets_Context &ui, Clay_ElementId id, Clay_String value, Clay_String caption) {
-    ClayWidgets_BeginCardEx(&ui, id, Clay_String{}, CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0));
+    ClayWidgets_BeginCard(&ui, id, Clay_String{}, {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)});
     CLAY_TEXT(value, {
         .textColor = ui.theme.textColor,
         .fontId = ui.theme.fontHeading,
         .fontSize = static_cast<uint16_t>(ui.theme.fontSizeHeading + 6),
     });
     MutedLabel(ui, caption);
-    ClayWidgets_EndCard(&ui, id);
+    ClayWidgets_EndCard(&ui);
 }
 
 static void DrawDashboardView(ClayWidgets_Context &ui, DemoState &s, bool compactLayout) {
@@ -35,17 +35,17 @@ static void DrawDashboardView(ClayWidgets_Context &ui, DemoState &s, bool compac
             StatCard(ui, CLAY_ID("StatOpen"), FormatString(s, "%d", openCount), CLAY_STRING("open tasks"));
             StatCard(ui, CLAY_ID("StatDone"), FormatString(s, "%d", doneCount), CLAY_STRING("completed"));
 
-            ClayWidgets_BeginCardEx(&ui, CLAY_ID("StatProgress"), Clay_String{}, CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0));
+            ClayWidgets_BeginCard(&ui, CLAY_ID("StatProgress"), Clay_String{}, {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)});
             CLAY_TEXT(FormatString(s, "%d%%", static_cast<int>(std::lround(completion * 100.0f))), {
                 .textColor = ui.theme.textColor,
                 .fontId = ui.theme.fontHeading,
                 .fontSize = static_cast<uint16_t>(ui.theme.fontSizeHeading + 6),
             });
             ClayWidgets_ProgressBar(&ui, CLAY_ID("DashProgress"), completion, CLAY_STRING("Completion"));
-            ClayWidgets_EndCard(&ui, CLAY_ID("StatProgress"));
+            ClayWidgets_EndCard(&ui);
         }
 
-        ClayWidgets_BeginCard(&ui, CLAY_ID("WelcomeCard"), CLAY_STRING("Welcome"));
+        ClayWidgets_BeginCard(&ui, CLAY_ID("WelcomeCard"), CLAY_STRING("Welcome"), {});
         {
             ClayWidgets_Label(&ui, CLAY_STRING(
                 "clay-widgets is a small immediate-mode widget kit built on Clay's layout engine, rendered here with raylib. "
@@ -68,9 +68,9 @@ static void DrawDashboardView(ClayWidgets_Context &ui, DemoState &s, bool compac
                 ClayWidgets_Badge(&ui, CLAY_STRING("runs on web"), CLAY_WIDGETS_BADGE_WARNING);
             }
         }
-        ClayWidgets_EndCard(&ui, CLAY_ID("WelcomeCard"));
+        ClayWidgets_EndCard(&ui);
 
-        ClayWidgets_BeginCard(&ui, CLAY_ID("BuildsCard"), CLAY_STRING("Recent builds"));
+        ClayWidgets_BeginCard(&ui, CLAY_ID("BuildsCard"), CLAY_STRING("Recent builds"), {});
         {
             ClayWidgets_TableColumn buildCols[] = {
                 { CLAY_STRING("Pipeline"), CLAY_SIZING_GROW(0) },
@@ -86,7 +86,7 @@ static void DrawDashboardView(ClayWidgets_Context &ui, DemoState &s, bool compac
                     SetStatus(s, "Selected build: %.*s", static_cast<int>(kBuildNames[r].length), kBuildNames[r].chars);
                 }
             }
-            ClayWidgets_EndTable(&ui, CLAY_ID("BuildsTable"));
+            ClayWidgets_EndTable(&ui);
 
             CLAY(CLAY_ID("BuildLegend"), {
                 .layout = {
@@ -101,9 +101,9 @@ static void DrawDashboardView(ClayWidgets_Context &ui, DemoState &s, bool compac
                 ClayWidgets_Badge(&ui, CLAY_STRING("broken"), CLAY_WIDGETS_BADGE_DANGER);
             }
         }
-        ClayWidgets_EndCard(&ui, CLAY_ID("BuildsCard"));
+        ClayWidgets_EndCard(&ui);
 
-        ClayWidgets_BeginCard(&ui, CLAY_ID("ActionsCard"), CLAY_STRING("Quick actions"));
+        ClayWidgets_BeginCard(&ui, CLAY_ID("ActionsCard"), CLAY_STRING("Quick actions"), {});
         {
             CLAY(CLAY_ID("ActionsRow"), {
                 .layout = {
@@ -112,16 +112,14 @@ static void DrawDashboardView(ClayWidgets_Context &ui, DemoState &s, bool compac
                     .layoutDirection = compactLayout ? CLAY_TOP_TO_BOTTOM : CLAY_LEFT_TO_RIGHT,
                 },
             }) {
-                if (ClayWidgets_ButtonEx(&ui, CLAY_ID("ActionAddTask"), CLAY_STRING("Add Sample Task"),
-                        ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_PRIMARY, false})) {
+                if (ClayWidgets_Button(&ui, CLAY_ID("ActionAddTask"), CLAY_STRING("Add Sample Task"), ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_PRIMARY, false})) {
                     AddSampleTask(ui, s);
                 }
-                if (ClayWidgets_Button(&ui, CLAY_ID("ActionToast"), CLAY_STRING("Show a Toast"))) {
+                if (ClayWidgets_Button(&ui, CLAY_ID("ActionToast"), CLAY_STRING("Show a Toast"), {})) {
                     SetStatus(s, "Toast requested");
                     Notify(ui, s, CLAY_STRING("Toasts float above every view"), CLAY_WIDGETS_BADGE_ACCENT, 3.0f);
                 }
-                if (ClayWidgets_ButtonEx(&ui, CLAY_ID("ActionClearDone"), CLAY_STRING("Clear Completed"),
-                        ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_DANGER, false})) {
+                if (ClayWidgets_Button(&ui, CLAY_ID("ActionClearDone"), CLAY_STRING("Clear Completed"), ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_DANGER, false})) {
                     if (doneCount > 0) {
                         s.pendingClearCompleted = true;
                         SetStatus(s, "Cleared %d completed task(s)", doneCount);
@@ -130,14 +128,13 @@ static void DrawDashboardView(ClayWidgets_Context &ui, DemoState &s, bool compac
                         SetStatus(s, "Nothing to clear");
                     }
                 }
-                ClayWidgets_ButtonEx(&ui, CLAY_ID("ActionDeploy"), CLAY_STRING("Deploy"),
-                    ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_DEFAULT, true});
+                ClayWidgets_Button(&ui, CLAY_ID("ActionDeploy"), CLAY_STRING("Deploy"), ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_DEFAULT, true});
             }
             MutedLabel(ui, CLAY_STRING("The last button is disabled: inert, muted, and skipped by Tab."));
         }
-        ClayWidgets_EndCard(&ui, CLAY_ID("ActionsCard"));
+        ClayWidgets_EndCard(&ui);
     }
-    ClayWidgets_EndScrollPanel(&ui, CLAY_ID("DashboardPanel"));
+    ClayWidgets_EndScrollPanel(&ui);
 }
 
 } // namespace

@@ -30,9 +30,9 @@ bool ClayWidgets_Stepper(
     if (!ctx || !value) {
         return false;
     }
-    options.disabled = options.disabled || ctx->disabledDepth > 0;
-    if (options.disabled && ctx->activeId == id.id) ctx->activeId = 0;
-
+    ClayWidgets_BeginDisabled(ctx, options.disabled);
+    bool disabled = ctx->disabledDepth > 0;
+    if (disabled && ctx->activeId == id.id) ctx->activeId = 0;
 
     int32_t minValue = options.minValue;
     int32_t maxValue = options.maxValue;
@@ -41,44 +41,39 @@ bool ClayWidgets_Stepper(
     }
     int32_t step = options.step > 0 ? options.step : 1;
 
-    Clay_ElementId minusId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsStepperMinus"), id.id);
-    Clay_ElementId plusId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsStepperPlus"), id.id);
+    Clay_ElementId minusId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsStepperMinus"), 0);
+    Clay_ElementId plusId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsStepperPlus"), 0);
 
-    bool over = options.disabled ? false : Clay_PointerOver(id);
-    bool focused = options.disabled ? false : ClayWidgets__RegisterFocusable(ctx, id, over);
-    if (options.disabled && ctx->focusedId == id.id) ctx->focusedId = 0;
-    ClayWidgets__ButtonInteraction minus = ClayWidgets__InteractButton(ctx, minusId, options.disabled, id);
-    ClayWidgets__ButtonInteraction plus = ClayWidgets__InteractButton(ctx, plusId, options.disabled, id);
+    // One Tab stop for the whole stepper; its two buttons share that focus.
+    bool focused = ClayWidgets__RegisterFocusable(ctx, id, ClayWidgets__Hovered(ctx, id));
+    ClayWidgets__Interaction minus = ClayWidgets__InteractButton(ctx, minusId, id);
+    ClayWidgets__Interaction plus = ClayWidgets__InteractButton(ctx, plusId, id);
     bool changed = false;
 
     int32_t start = *value;
     int64_t candidate = *value;
-    if (!options.disabled) {
-        if (minus.clicked) {
-            candidate -= step;
-        }
-        if (plus.clicked) {
+    if (minus.clicked) {
+        candidate -= step;
+    }
+    if (plus.clicked) {
+        candidate += step;
+    }
+    if (focused) {
+        if (ctx->input.keyUp || ctx->input.keyRight) {
             candidate += step;
         }
-        if (focused) {
-            if (ctx->input.keyUp || ctx->input.keyRight) {
-                candidate += step;
-            }
-            if (ctx->input.keyDown || ctx->input.keyLeft) {
-                candidate -= step;
-            }
+        if (ctx->input.keyDown || ctx->input.keyLeft) {
+            candidate -= step;
         }
     }
     *value = (int32_t)(candidate < minValue ? minValue : candidate > maxValue ? maxValue : candidate);
     changed = (*value != start);
 
     float r = (float)ctx->theme.radiusSm;
-    bool minusOver = !options.disabled && Clay_PointerOver(minusId);
-    bool plusOver = !options.disabled && Clay_PointerOver(plusId);
-    Clay_Color buttonFace = options.disabled
+    Clay_Color buttonFace = disabled
         ? ClayWidgets__MixColor(ctx->theme.surfaceAltColor, ctx->theme.surfaceColor, ctx->theme.disabledMix)
         : ctx->theme.surfaceAltColor;
-    Clay_Color glyphColor = options.disabled ? ctx->theme.textMutedColor : ctx->theme.textColor;
+    Clay_Color glyphColor = ctx->theme.textColor;
 
     // Two raised spin buttons around a sunken value well - the classic spinner.
     Clay_ElementId valueId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsStepperValue"), 0);
@@ -106,14 +101,10 @@ bool ClayWidgets_Stepper(
                 .padding = { .left = 0, .right = 0, .top = ctx->theme.spacing.sm, .bottom = ctx->theme.spacing.sm },
                 .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
             },
-            .backgroundColor = minusOver ? ctx->theme.hoverColor : buttonFace,
+            .backgroundColor = minus.over ? ctx->theme.hoverColor : buttonFace,
             .cornerRadius = { .topLeft = r, .topRight = 0.0f, .bottomLeft = r, .bottomRight = 0.0f },
         }) {
-            CLAY_TEXT(CLAY_STRING("-"), {
-                .textColor = glyphColor,
-                .fontId = ctx->theme.fontBody,
-                .fontSize = ctx->theme.fontSizeBody,
-            });
+            ClayWidgets__Text(ctx, CLAY_STRING("-"), glyphColor);
         }
 
         // Value display.
@@ -141,17 +132,14 @@ bool ClayWidgets_Stepper(
                 .padding = { .left = 0, .right = 0, .top = ctx->theme.spacing.sm, .bottom = ctx->theme.spacing.sm },
                 .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
             },
-            .backgroundColor = plusOver ? ctx->theme.hoverColor : buttonFace,
+            .backgroundColor = plus.over ? ctx->theme.hoverColor : buttonFace,
             .cornerRadius = { .topLeft = 0.0f, .topRight = r, .bottomLeft = 0.0f, .bottomRight = r },
         }) {
-            CLAY_TEXT(CLAY_STRING("+"), {
-                .textColor = glyphColor,
-                .fontId = ctx->theme.fontBody,
-                .fontSize = ctx->theme.fontSizeBody,
-            });
+            ClayWidgets__Text(ctx, CLAY_STRING("+"), glyphColor);
         }
     }
 
+    ClayWidgets_EndDisabled(ctx);
     return changed;
 }
 

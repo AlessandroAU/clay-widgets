@@ -10,9 +10,9 @@
 // Texture2D*). The widget layer never dereferences it, so any backend can pass
 // its own texture handle.
 //
-// ClayWidgets_Image draws the texture at width x height with no tint.
-// ClayWidgets_Icon draws it square at `size` and tints it by `tint`, so a white
-// glyph texture can be recolored to match the theme (e.g. pass
+// ClayWidgets_Image draws the texture at width x height, tinted by `tint`; a
+// zero tint ({0, 0, 0, 0}) draws it as-is. ClayWidgets_Icon is the square
+// shorthand, for a white glyph texture recolored to match the theme (e.g. pass
 // ctx->theme.accentColor).
 //
 // Tint transport: this Clay build emits an extra RECTANGLE whenever an element's
@@ -47,13 +47,12 @@ static inline Clay_Color ClayWidgets_UnpackTint(void *packed) {
     return c;
 }
 
-void ClayWidgets_ImageEx(ClayWidgets_Context *ctx, Clay_ElementId id, void *imageData, float width, float height, Clay_Color tint);
-void ClayWidgets_Image(ClayWidgets_Context *ctx, Clay_ElementId id, void *imageData, float width, float height);
+void ClayWidgets_Image(ClayWidgets_Context *ctx, Clay_ElementId id, void *imageData, float width, float height, Clay_Color tint);
 void ClayWidgets_Icon(ClayWidgets_Context *ctx, Clay_ElementId id, void *imageData, float size, Clay_Color tint);
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 
-void ClayWidgets_ImageEx(ClayWidgets_Context *ctx, Clay_ElementId id, void *imageData, float width, float height, Clay_Color tint) {
+void ClayWidgets_Image(ClayWidgets_Context *ctx, Clay_ElementId id, void *imageData, float width, float height, Clay_Color tint) {
     if (!ctx || !imageData) {
         return;
     }
@@ -62,18 +61,14 @@ void ClayWidgets_ImageEx(ClayWidgets_Context *ctx, Clay_ElementId id, void *imag
             .sizing = { .width = CLAY_SIZING_FIXED(width), .height = CLAY_SIZING_FIXED(height) },
         },
         .image = { .imageData = imageData },
+        // A zero tint packs to a null userData, which renderers read as "draw
+        // the texture as-is".
         .userData = ClayWidgets_PackTint(tint),
     }) {}
 }
 
-void ClayWidgets_Image(ClayWidgets_Context *ctx, Clay_ElementId id, void *imageData, float width, float height) {
-    // Untinted: a zero tint packs to a null userData, which renderers read as
-    // "draw the texture as-is".
-    ClayWidgets_ImageEx(ctx, id, imageData, width, height, CLAY__INIT(Clay_Color) {0, 0, 0, 0});
-}
-
 void ClayWidgets_Icon(ClayWidgets_Context *ctx, Clay_ElementId id, void *imageData, float size, Clay_Color tint) {
-    ClayWidgets_ImageEx(ctx, id, imageData, size, size, tint);
+    ClayWidgets_Image(ctx, id, imageData, size, size, tint);
 }
 
 #endif

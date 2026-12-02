@@ -20,22 +20,21 @@ static void TestReviewRegressions() {
     ClayWidgets_SetClipboardFunctions(&ui,nullptr,nullptr,nullptr);
     auto cut=MakeInput();cut.keyCut=true;Frame(cut,body);
     CHECK(strlen(buffer)==3000 && result.clipboardFailed);
-    ClayWidgets_SetClipboardFunctions(&ui,TestGetClipboard,TestSetClipboard,nullptr);
-    ClayWidgets_SetClipboardWriteFunction(&ui,FailClipboard);
+    ClayWidgets_SetClipboardFunctions(&ui,TestGetClipboard,FailClipboard,nullptr);
     Frame(cut,body); CHECK(strlen(buffer)==3000 && result.clipboardFailed);
-    ClayWidgets_SetClipboardWriteFunction(&ui,nullptr);
+    ClayWidgets_SetClipboardFunctions(&ui,TestGetClipboard,TestSetClipboard,nullptr);
     Frame(cut,body); CHECK(buffer[0]==0 && g_clipboard.size()==3000 && result.changed);
 
     ResetUi(); auto combo=CLAY_ID("KeyboardComboRegression");
     Clay_String items[]={CLAY_STRING("One"),CLAY_STRING("Two")}; int32_t selection=0; bool changed=false;
     ui.focusedId=combo.id; auto enter=MakeInput();enter.keyEnter=true;
     auto comboBody=[&]{changed=ClayWidgets_Combo(&ui,combo,CLAY_STRING(""),items,2,&selection);};
-    Frame(enter,comboBody);CHECK(ui.openComboId==combo.id && !changed);
-    Frame(enter,comboBody);CHECK(!ui.openComboId && !changed);
+    Frame(enter,comboBody);CHECK(ui.openPopupId==combo.id && !changed);
+    Frame(enter,comboBody);CHECK(!ui.openPopupId && !changed);
     int32_t choice=1;auto radio=CLAY_ID("RadioChanged");ui.focusedId=radio.id;
     Frame(enter,[&]{CHECK(!ClayWidgets_Radio(&ui,radio,CLAY_STRING("Chosen"),1,&choice));});
     auto tab=CLAY_ID("TabChanged");ui.focusedId=tab.id;
-    Frame(enter,[&]{CHECK(!ClayWidgets_Tab(&ui,tab,CLAY_STRING("Chosen"),1,&choice));});
+    Frame(enter,[&]{CHECK(!ClayWidgets_Tab(&ui, tab, CLAY_STRING("Chosen"), 1, &choice, {}));});
 
     ResetUi(); int32_t value=INT32_MAX; auto stepper=CLAY_ID("OverflowStepper");ui.focusedId=stepper.id;
     auto right=MakeInput();right.keyRight=true;
@@ -45,21 +44,21 @@ static void TestReviewRegressions() {
     Frame(right,[&]{ClayWidgets_Stepper(&ui,stepper,&value,{INT32_MIN,INT32_MAX,INT32_MAX,false});});CHECK(value==INT32_MIN);
 
     ResetUi();auto button=CLAY_ID("RemovedCapture");
-    auto buttonBody=[&]{ClayWidgets_Button(&ui,button,CLAY_STRING("Button"));};Frame(MakeInput(),buttonBody);
+    auto buttonBody=[&]{ClayWidgets_Button(&ui, button, CLAY_STRING("Button"), {});};Frame(MakeInput(),buttonBody);
     auto box=Clay_GetElementData(button).boundingBox;Frame(PressAt(box.x+5,box.y+5),buttonBody);CHECK(ui.activeId==button.id);
     Frame(PressAt(box.x+5,box.y+5),[]{});CHECK(ui.activeId==0);
     Frame(ReleaseAt(box.x+5,box.y+5),[]{});CHECK(ui.activeId==0);
     bool unintended=false;
     Frame(MakeInput(),buttonBody);
-    Frame(ReleaseAt(box.x+5,box.y+5),[&]{unintended=ClayWidgets_Button(&ui,button,CLAY_STRING("Button"));});
+    Frame(ReleaseAt(box.x+5,box.y+5),[&]{unintended=ClayWidgets_Button(&ui, button, CLAY_STRING("Button"), {});});
     CHECK(!unintended);
 
     ResetUi();bool open=true;auto modal=CLAY_ID("LayerRegressionModal");
-    auto modalBody=[&]{if(ClayWidgets_BeginModal(&ui,modal,CLAY_STRING("Modal"),&open)){
-        ClayWidgets_Combo(&ui,combo,CLAY_STRING(""),items,2,&selection);ClayWidgets_EndModal(&ui,modal);}};
-    Frame(MakeInput(),modalBody);ui.focusedId=combo.id;ui.openComboId=combo.id;
+    auto modalBody=[&]{if(ClayWidgets_BeginModal(&ui, modal, CLAY_STRING("Modal"), &open, {})){
+        ClayWidgets_Combo(&ui,combo,CLAY_STRING(""),items,2,&selection);ClayWidgets_EndModal(&ui);}};
+    Frame(MakeInput(),modalBody);ui.focusedId=combo.id;ui.openPopupId=combo.id;
     auto commands=Frame(MakeInput(),modalBody);
-    auto dropdown=Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsComboDropdown"),combo.id);
+    auto dropdown=ClayWidgets__ChildId(combo, CLAY_STRING("ClayWidgetsComboDropdown"), 0);
     Clay_RenderCommand drop={},scrim={};
     CHECK(FindCommandById(commands,dropdown.id,&drop));CHECK(FindCommandById(commands,ClayWidgets__ModalScrimId(modal).id,&scrim));
     CHECK(drop.zIndex>scrim.zIndex); CHECK(ui.overlayDepth==0);
@@ -86,7 +85,7 @@ static void TestEditorFeatures() {
     ClayWidgets_SetSemanticFunction(&ui,SemanticSink,nullptr);ClayWidgets_SetImeFunction(&ui,ImeSink,nullptr);g_semantics=g_ime=0;
     auto preedit=MakeInput();preedit.compositionUtf8="candidate";preedit.compositionLength=9;preedit.keyEnter=true;
     Frame(preedit,body);CHECK(!strcmp(buffer,"hello world?") && !result.submitted);CHECK(g_semantics==1 && g_ime==1);
-    Frame(MakeInput(),[&]{CHECK(ClayWidgets_BeginDisabled(&ui));body();ClayWidgets_EndDisabled(&ui);});CHECK(ui.focusedId==0);
+    Frame(MakeInput(),[&]{ClayWidgets_BeginDisabled(&ui, true);body();ClayWidgets_EndDisabled(&ui);});CHECK(ui.focusedId==0);
     ClayWidgets_RequestFocus(&ui,id);Frame(MakeInput(),body);CHECK(ui.focusedId==id.id);
     ResetUi();auto area=CLAY_ID("AreaHistory");char multiline[64]="a\nb";
     ClayWidgets_TextAreaOptions areaOptions={};areaOptions.history=&history;areaOptions.result=&result;areaOptions.validate=RejectBang;
@@ -110,7 +109,7 @@ static void TestCollectionsAndPanels() {
 
     ResetUi();auto table=CLAY_ID("RichTable");int32_t order[]={0,1,2};bool selection[3]={};ClayWidgets_TableState state={};
     ClayWidgets_TableColumn columns[]={{CLAY_STRING("Name"),CLAY_SIZING_FIXED(120)}};
-    auto tableBody=[&]{ClayWidgets_DataTable(&ui,table,columns,1,3,TableCell,TableCompare,nullptr,order,selection,&state,{100,24,40,false});};
+    auto tableBody=[&]{ClayWidgets_DataTable(&ui, table, columns, 1, 3, TableCell, TableCompare, nullptr, order, selection, &state, {100,24,40,false}, nullptr);};
     Frame(MakeInput(),tableBody);
     auto header=ClayWidgets__ChildId(table,CLAY_STRING("TableHeader"),0);ui.focusedId=header.id;
     auto enter=MakeInput();enter.keyEnter=true;Frame(enter,tableBody);CHECK(state.sortChanged);
@@ -121,7 +120,7 @@ static void TestCollectionsAndPanels() {
     auto resize=ClayWidgets__ChildId(table,CLAY_STRING("TableResize"),0);auto box=Clay_GetElementData(resize).boundingBox;
     Frame(PressAt(box.x+2,box.y+2),tableBody);auto drag=PressAt(box.x+42,box.y+2);drag.pointerPressed=false;Frame(drag,tableBody);CHECK(state.widths[0]>150);
     Frame(ReleaseAt(box.x+42,box.y+2),tableBody);CHECK(ui.activeId==0);
-    Frame(MakeInput(),[&]{CHECK(!ClayWidgets_BeginTable(&ui,CLAY_ID("BadTable"),nullptr,0));ClayWidgets_EndTable(&ui,CLAY_ID("BadTable"));ClayWidgets_Label(&ui,CLAY_STRING("Still in root"));});
+    Frame(MakeInput(),[&]{CHECK(!ClayWidgets_BeginTable(&ui,CLAY_ID("BadTable"),nullptr,0));ClayWidgets_EndTable(&ui);ClayWidgets_Label(&ui,CLAY_STRING("Still in root"));});
 
     ResetUi();
     ClayWidgets_TableState fitted={};
@@ -130,7 +129,7 @@ static void TestCollectionsAndPanels() {
     float containerWidth=400;
     auto fittedBody=[&]{
         CLAY(CLAY_ID("TableContainer"),{.layout={.sizing={CLAY_SIZING_FIXED(containerWidth),CLAY_SIZING_FIT(0)}}}) {
-            ClayWidgets_DataTable(&ui,table,fittedColumns,2,3,TableCell,TableCompare,nullptr,order,selection,&fitted,{100,24,40,false});
+            ClayWidgets_DataTable(&ui, table, fittedColumns, 2, 3, TableCell, TableCompare, nullptr, order, selection, &fitted, {100,24,40,false}, nullptr);
         }
     };
     Frame(MakeInput(),fittedBody);Frame(MakeInput(),fittedBody);
@@ -154,7 +153,7 @@ static void TestCollectionsAndPanels() {
 
     ResetUi();float ratio=0.5f;auto split=CLAY_ID("SplitTest");
     ClayWidgets_SplitOptions opts={};opts.sizing={CLAY_SIZING_FIXED(400),CLAY_SIZING_FIXED(100)};opts.minFirst=40;opts.minSecond=40;
-    auto splitBody=[&]{if(ClayWidgets_BeginSplit(&ui,split,&ratio,opts)){ClayWidgets_Label(&ui,CLAY_STRING("Left"));ClayWidgets_NextSplit(&ui,split,false);ClayWidgets_Label(&ui,CLAY_STRING("Right"));ClayWidgets_EndSplit(&ui);}};
+    auto splitBody=[&]{if(ClayWidgets_BeginSplit(&ui,split,&ratio,opts)){ClayWidgets_Label(&ui,CLAY_STRING("Left"));ClayWidgets_NextSplit(&ui);ClayWidgets_Label(&ui,CLAY_STRING("Right"));ClayWidgets_EndSplit(&ui);}};
     Frame(MakeInput(),splitBody);ui.focusedId=ClayWidgets__ChildId(split,CLAY_STRING("SplitDivider"),0).id;
     auto right=MakeInput();right.keyRight=true;Frame(right,splitBody);CHECK(ratio>0.5f);
     auto home=MakeInput();home.keyHome=true;Frame(home,splitBody);CHECK(ratio>=0.099f && ratio<=0.101f);
@@ -213,13 +212,13 @@ static void TestWheelMomentum() {
 static void TestDraggableModal() {
     auto id=CLAY_ID("DragModal");bool open=true;
     ClayWidgets_ModalOptions options={true,360};
-    auto body=[&]{if(ClayWidgets_BeginModalEx(&ui,id,CLAY_STRING("Move me"),&open,options)) {
-        ClayWidgets_Button(&ui,CLAY_ID("DragModalBody"),CLAY_STRING("Body control"));
-        ClayWidgets_EndModal(&ui,id);
+    auto body=[&]{if(ClayWidgets_BeginModal(&ui, id, CLAY_STRING("Move me"), &open, options)) {
+        ClayWidgets_Button(&ui, CLAY_ID("DragModalBody"), CLAY_STRING("Body control"), {});
+        ClayWidgets_EndModal(&ui);
     }};
     Frame(MakeInput(),body);Frame(MakeInput(),body);
     auto dialog=ClayWidgets__ModalDialogId(id);
-    auto title=Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsModalTitle"),id.id);
+    auto title=ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsModalTitle"), 0);
     auto initial=Clay_GetElementData(dialog).boundingBox;
     auto titleBox=Clay_GetElementData(title).boundingBox;
     Frame(PressAt(titleBox.x+5,titleBox.y+5),body);
@@ -240,7 +239,7 @@ static void TestDraggableModal() {
     Frame(PressAt(bodyBox.x+5,bodyBox.y+5),body);
     CHECK(ui.activeId!=title.id);
     Frame(ReleaseAt(bodyBox.x+5,bodyBox.y+5),body);
-    auto close=Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsModalClose"),id.id);
+    auto close=ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsModalClose"), 0);
     auto closeBox=Clay_GetElementData(close).boundingBox;
     Frame(PressAt(closeBox.x+5,closeBox.y+5),body);CHECK(ui.activeId!=title.id);
     Frame(ReleaseAt(closeBox.x+5,closeBox.y+5),body);CHECK(!open);
@@ -258,10 +257,10 @@ static void TestDraggableModal() {
 
 static void TestKeyboardMenu() {
     auto menu=CLAY_ID("KeyboardFile");auto first=CLAY_ID("KeyboardNew"),second=CLAY_ID("KeyboardOpen");bool selected=false;
-    auto body=[&]{if(ClayWidgets_BeginMenu(&ui,menu,CLAY_STRING("File"))){ClayWidgets_MenuItem(&ui,first,CLAY_STRING("New"));selected=ClayWidgets_MenuItem(&ui,second,CLAY_STRING("Open"));ClayWidgets_EndMenu(&ui,menu);}};
-    Frame(MakeInput(),body);ui.focusedId=menu.id;auto enter=MakeInput();enter.keyEnter=true;Frame(enter,body);CHECK(ui.openMenuId==menu.id && ui.focusedId==first.id);
+    auto body=[&]{if(ClayWidgets_BeginMenu(&ui,menu,CLAY_STRING("File"))){ClayWidgets_MenuItem(&ui,first,CLAY_STRING("New"));selected=ClayWidgets_MenuItem(&ui,second,CLAY_STRING("Open"));ClayWidgets_EndMenu(&ui);}};
+    Frame(MakeInput(),body);ui.focusedId=menu.id;auto enter=MakeInput();enter.keyEnter=true;Frame(enter,body);CHECK(ui.openPopupId==menu.id && ui.focusedId==first.id);
     auto down=MakeInput();down.keyDown=true;Frame(down,body);CHECK(ui.focusedId==second.id);
-    Frame(enter,body);CHECK(selected && ui.openMenuId==0 && ui.overlayDepth==0);
+    Frame(enter,body);CHECK(selected && ui.openPopupId==0 && ui.overlayDepth==0);
 }
 
 static void TestContextMenuCheckItem() {
@@ -269,34 +268,34 @@ static void TestContextMenuCheckItem() {
     bool showGrid=false,lockedValue=false,picked=false;
     auto body=[&]{if(ClayWidgets_BeginContextMenu(&ui,menu)){
         picked=ClayWidgets_MenuCheckItem(&ui,grid,CLAY_STRING("Show grid"),&showGrid);
-        ClayWidgets_BeginDisabled(&ui);ClayWidgets_MenuCheckItem(&ui,locked,CLAY_STRING("Locked"),&lockedValue);ClayWidgets_EndDisabled(&ui);
-        ClayWidgets_EndContextMenu(&ui,menu);}};
+        ClayWidgets_BeginDisabled(&ui, true);ClayWidgets_MenuCheckItem(&ui,locked,CLAY_STRING("Locked"),&lockedValue);ClayWidgets_EndDisabled(&ui);
+        ClayWidgets_EndContextMenu(&ui);}};
     ClayWidgets_OpenContextMenu(&ui,menu,10,10);Frame(MakeInput(),body);Frame(MakeInput(),body);
     auto box=Clay_GetElementData(grid).boundingBox;
     CHECK(box.width>0 && Clay_GetElementData(ClayWidgets__ChildId(grid,CLAY_STRING("ClayWidgetsMenuCheck"),0)).found);
     auto lockedBox=Clay_GetElementData(locked).boundingBox;
     Frame(PressAt(lockedBox.x+5,lockedBox.y+5),body);Frame(ReleaseAt(lockedBox.x+5,lockedBox.y+5),body);
-    CHECK(!lockedValue && ui.openContextMenuId==menu.id); // a disabled item neither toggles nor closes the menu
+    CHECK(!lockedValue && ui.openPopupId==menu.id); // a disabled item neither toggles nor closes the menu
     Frame(PressAt(box.x+5,box.y+5),body);Frame(ReleaseAt(box.x+5,box.y+5),body);
-    CHECK(picked && showGrid && ui.openContextMenuId==0);
+    CHECK(picked && showGrid && ui.openPopupId==0);
     ClayWidgets_OpenContextMenu(&ui,menu,10,10);Frame(MakeInput(),body);
     CHECK(ui.focusedId==grid.id);
     auto enter=MakeInput();enter.keyEnter=true;Frame(enter,body);
-    CHECK(picked && !showGrid && ui.openContextMenuId==0); // Enter on the focused row toggles it back
+    CHECK(picked && !showGrid && ui.openPopupId==0); // Enter on the focused row toggles it back
 }
 
 static void TestNestedComposition() {
     Clay_String choices[]={CLAY_STRING("One"),CLAY_STRING("Two"),CLAY_STRING("Three")};
     char query[32]="tw";int32_t picked=0;auto search=CLAY_ID("SearchRegression");bool changed=false;
     auto searchBody=[&]{changed=ClayWidgets_SearchableCombo(&ui,search,CLAY_STRING("Search"),choices,3,&picked,query,sizeof(query));};
-    Frame(MakeInput(),searchBody);ui.focusedId=search.id;ui.openComboId=search.id;ui.comboHighlightIndex=0;
+    Frame(MakeInput(),searchBody);ui.focusedId=search.id;ui.openPopupId=search.id;ui.comboHighlightIndex=0;
     auto enter=MakeInput();enter.keyEnter=true;Frame(enter,searchBody);CHECK(changed && picked==1);
-    strcpy(query,"no matches");ui.openComboId=search.id;Frame(MakeInput(),searchBody);CHECK(!ui.openComboId && picked==1);
+    strcpy(query,"no matches");ui.openPopupId=search.id;Frame(MakeInput(),searchBody);CHECK(!ui.openPopupId && picked==1);
     ResetUi();
     ui.animationsEnabled=true;
     auto table=CLAY_ID("WheelTable");int32_t order[100];bool selection[100]={};for(int i=0;i<100;++i)order[i]=i;
     ClayWidgets_TableState state={};ClayWidgets_TableColumn columns[]={{CLAY_STRING("Name"),CLAY_SIZING_FIXED(120)}};
-    auto body=[&]{ClayWidgets_DataTable(&ui,table,columns,1,100,TableCell,nullptr,nullptr,order,selection,&state,{100,24,40,false});};
+    auto body=[&]{ClayWidgets_DataTable(&ui, table, columns, 1, 100, TableCell, nullptr, nullptr, order, selection, &state, {100,24,40,false}, nullptr);};
     Frame(MakeInput(),body);
     auto row=ClayWidgets__ChildId(table,CLAY_STRING("DataRow"),0);
     auto cell=ClayWidgets__ChildId(row,CLAY_STRING("DataCell"),0);
@@ -307,7 +306,7 @@ static void TestNestedComposition() {
     CHECK(Clay_GetScrollContainerData(content).scrollPosition->y<0);
     auto header=ClayWidgets__ChildId(table,CLAY_STRING("TableHeaderRow"),0);
     CHECK(Clay_GetElementData(header).boundingBox.y==ceilf(ui.theme.radiusMd*0.3f)); // header stays inside the frame while rows scroll
-    auto track=Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsScrollBarTrack"),content.id);
+    auto track=ClayWidgets__ChildId(content, CLAY_STRING("ClayWidgetsScrollBarTrack"), 0);
     auto trackBox=Clay_GetElementData(track).boundingBox;
     auto contentBox=Clay_GetElementData(content).boundingBox;
     CHECK(fabsf(contentBox.x+contentBox.width-trackBox.x-trackBox.width)<0.1f);
@@ -316,12 +315,12 @@ static void TestNestedComposition() {
 
     ResetUi();auto outer=CLAY_ID("OuterModal"),inner=CLAY_ID("InnerModal");bool outerOpen=true,innerOpen=false;
     auto bodyId=CLAY_ID("OuterBodyButton");
-    auto dialogs=[&]{if(ClayWidgets_BeginModal(&ui,outer,CLAY_STRING("Outer"),&outerOpen)){
-        ClayWidgets_Button(&ui,bodyId,CLAY_STRING("Open nested"));
-        if(ClayWidgets_BeginModalEx(&ui,inner,CLAY_STRING("Inner"),&innerOpen,{true,320}))ClayWidgets_EndModal(&ui,inner);
-        ClayWidgets_EndModal(&ui,outer);}};
+    auto dialogs=[&]{if(ClayWidgets_BeginModal(&ui, outer, CLAY_STRING("Outer"), &outerOpen, {})){
+        ClayWidgets_Button(&ui, bodyId, CLAY_STRING("Open nested"), {});
+        if(ClayWidgets_BeginModal(&ui, inner, CLAY_STRING("Inner"), &innerOpen, {true,320}))ClayWidgets_EndModal(&ui);
+        ClayWidgets_EndModal(&ui);}};
     Frame(MakeInput(),dialogs);ui.focusedId=bodyId.id;innerOpen=true;Frame(MakeInput(),dialogs);
-    CHECK(ui.focusedId==Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsModalClose"),inner.id).id);
+    CHECK(ui.focusedId==ClayWidgets__ChildId(inner, CLAY_STRING("ClayWidgetsModalClose"), 0).id);
     auto escape=MakeInput();escape.keyEscape=true;Frame(escape,dialogs);
     CHECK(!innerOpen && outerOpen && ui.focusedId==bodyId.id && ui.overlayDepth==0);
     Frame(MakeInput(),dialogs);

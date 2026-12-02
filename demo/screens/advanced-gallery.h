@@ -32,7 +32,7 @@ static void DrawAdvancedGallery(ClayWidgets_Context &ui) {
         items.reserve(10000);
         for(int i=0;i<10000;++i) {items.push_back({"Task "+std::to_string(i), false});order[i]=i;}
     }
-    ClayWidgets_BeginCard(&ui,CLAY_ID("AdvancedGalleryCard"),CLAY_STRING("Editors & data"));
+    ClayWidgets_BeginCard(&ui, CLAY_ID("AdvancedGalleryCard"), CLAY_STRING("Editors & data"), {});
     ClayWidgets_EditResult edit={};
     ClayWidgets_TextInputOptions opts={};opts.history=&history;opts.readOnly=readOnly;opts.result=&edit;
     CLAY_AUTO_ID({ .layout = {
@@ -62,15 +62,14 @@ static void DrawAdvancedGallery(ClayWidgets_Context &ui) {
         ClayWidgets_TableColumn columns[]={{CLAY_STRING("Task"),CLAY_SIZING_GROW(0)},
             {CLAY_STRING("Status"),CLAY_SIZING_FIXED(110)}, {CLAY_STRING("Done"),CLAY_SIZING_FIXED(100)}};
         ClayWidgets_DrawTableCellFunction renderers[] = {nullptr, nullptr, DrawTaskDone};
-        ClayWidgets_DataTableEx(&ui,CLAY_ID("AdvancedTable"),columns,3,10000,AdvancedCell,AdvancedCompare,&items,
-            order,selection,&table,{140,28,60,false},renderers);
+        ClayWidgets_DataTable(&ui, CLAY_ID("AdvancedTable"), columns, 3, 10000, AdvancedCell, AdvancedCompare, &items, order, selection, &table, {140,28,60,false}, renderers);
         MutedLabel(ui,CLAY_STRING("Shift selects a range; Ctrl toggles individual rows."));
     }
     ClayWidgets_Label(&ui,CLAY_STRING("Drag the split divider or focus it and use arrows"));
     ClayWidgets_SplitOptions split={};split.sizing={CLAY_SIZING_GROW(0),CLAY_SIZING_FIXED(90)};split.minFirst=50;split.minSecond=50;
     if(ClayWidgets_BeginSplit(&ui,CLAY_ID("AdvancedSplit"),&ratio,split)) {
         ClayWidgets_Label(&ui,CLAY_STRING("First pane"));
-        ClayWidgets_NextSplit(&ui,CLAY_ID("AdvancedSplit"),false);
+        ClayWidgets_NextSplit(&ui);
         ClayWidgets_Label(&ui,CLAY_STRING("Second pane"));
         ClayWidgets_EndSplit(&ui);
     }
@@ -78,7 +77,7 @@ static void DrawAdvancedGallery(ClayWidgets_Context &ui) {
         ClayWidgets_Label(&ui,CLAY_STRING("Resize using the lower-right corner"));
         ClayWidgets_EndResizablePanel(&ui);
     }
-    ClayWidgets_EndCard(&ui,CLAY_ID("AdvancedGalleryCard"));
+    ClayWidgets_EndCard(&ui);
 }
 }
 #endif

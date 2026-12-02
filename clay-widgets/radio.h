@@ -27,15 +27,10 @@ bool ClayWidgets_Radio(
     }
 
     bool selected = (*selectedValue == optionValue);
-    bool over = Clay_PointerOver(id);
-    if (over) {
-        ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
-    }
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, over);
-    bool clicked = ClayWidgets__ConsumeClick(ctx, over);
-    if (!clicked && ClayWidgets__ActivateFocused(ctx, id)) {
-        clicked = true;
-    }
+    ClayWidgets__Interaction interaction = ClayWidgets__InteractButton(ctx, id, id);
+    bool over = interaction.over;
+    bool focused = interaction.focused;
+    bool clicked = interaction.clicked;
 
     bool changed = clicked && !selected;
     if (clicked) {
@@ -88,14 +83,10 @@ bool ClayWidgets_Radio(
             }
         }
 
-        CLAY_TEXT(text, {
-            .textColor = ctx->theme.textColor,
-            .fontId = ctx->theme.fontBody,
-            .fontSize = ctx->theme.fontSizeBody,
-        });
+        ClayWidgets__Text(ctx, text, ctx->theme.textColor);
     }
 
-    ClayWidgets__Describe(ctx,id,CLAY_WIDGETS_ROLE_CHECKBOX,text,selected,false);
+    ClayWidgets__Describe(ctx, id, CLAY_WIDGETS_ROLE_CHECKBOX, text, selected, false);
     return changed;
 }
 

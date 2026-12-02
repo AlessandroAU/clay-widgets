@@ -26,13 +26,23 @@ extern "C" {
 #define CLAY_WIDGETS_SCROLLBAR_WIDTH 8
 #endif
 
-#ifndef CLAY_WIDGETS_MAX_ANIMS
-#define CLAY_WIDGETS_MAX_ANIMS 64
-#endif
-
 #ifndef CLAY_WIDGETS_MAX_SCROLL_NESTING
 #define CLAY_WIDGETS_MAX_SCROLL_NESTING 8
 #endif
+
+// How deep split panes and Begin/End tables may nest, and how many columns
+// a table may have.
+#ifndef CLAY_WIDGETS_MAX_SPLIT_NESTING
+#define CLAY_WIDGETS_MAX_SPLIT_NESTING 8
+#endif
+#ifndef CLAY_WIDGETS_MAX_TABLE_NESTING
+#define CLAY_WIDGETS_MAX_TABLE_NESTING 4
+#endif
+#ifndef CLAY_WIDGETS_MAX_TABLE_COLUMNS
+#define CLAY_WIDGETS_MAX_TABLE_COLUMNS 12
+#endif
+// ClayWidgets_TableState tracks per-column flags in 16-bit masks.
+typedef char ClayWidgets__TableColumnsFitMask[CLAY_WIDGETS_MAX_TABLE_COLUMNS <= 16 ? 1 : -1];
 
 // Number of scratch buffers for dynamic per-frame strings (stepper values,
 // slider value labels). Clay retains text by POINTER until render, so every
@@ -64,9 +74,10 @@ typedef char ClayWidgets__DecorationsArePowerOfTwo[
 // widgets can hold internal state at once, and how many bytes each may keep.
 // Slots are recycled least-recently-used once a widget stops requesting its
 // state; exhaustion while every slot is still live is reported via the error
-// handler / CLAY_WIDGETS_ASSERT.
+// handler / CLAY_WIDGETS_ASSERT. Eased scalars (a toggle's knob position) live
+// here too, one slot per animated widget, and skip animating when it is full.
 #ifndef CLAY_WIDGETS_MAX_STATE_SLOTS
-#define CLAY_WIDGETS_MAX_STATE_SLOTS 64
+#define CLAY_WIDGETS_MAX_STATE_SLOTS 128
 #endif
 #ifndef CLAY_WIDGETS_STATE_SLOT_SIZE
 #define CLAY_WIDGETS_STATE_SLOT_SIZE 64
@@ -87,12 +98,19 @@ typedef char ClayWidgets__DecorationsArePowerOfTwo[
 #endif
 #endif
 
-// API convention: widgets that edit a value take it as a pointer and return
-// true when they modified it this frame - checkbox, toggle, radio, tab,
-// segmented, slider, stepper, combo, listbox, and (with the caller's buffer)
-// text input and text area. Stateless activation widgets (button, menu item)
-// return true when activated. Begin/End pairs return whether their body
-// should be emitted. Display-only widgets return void.
+// API conventions:
+//  - Widgets that edit a value take it as a pointer and return true when they
+//    modified it this frame - checkbox, toggle, radio, tab, segmented, slider,
+//    stepper, combo, listbox, and (with the caller's buffer) text input and
+//    text area. Stateless activation widgets (button, menu item) return true
+//    when activated. Display-only widgets return void.
+//  - There is one function per widget. Anything optional goes in a trailing
+//    options struct whose zero value ({} in C++, {0} in C) is the default.
+//  - Begin/End pairs: a Begin that returns bool says whether its body should
+//    be emitted, and its End is called only then. End takes just the context -
+//    the library tracks what is open.
+//  - Disabling is a scope (ClayWidgets_BeginDisabled). A widget's `disabled`
+//    option opens that scope around the one widget.
 
 typedef struct ClayWidgets_Input {
     float mouseX;
@@ -179,10 +197,10 @@ typedef Clay_Dimensions (*ClayWidgets_MeasureTextFunction)(Clay_StringSlice text
 
 // Clipboard bridge, injected like the measure-text function so the library
 // stays platform-agnostic. `get` returns a NUL-terminated UTF-8 string (or
-// NULL); `set` receives one. See ClayWidgets_SetClipboardFunctions.
+// NULL); `set` receives one and returns whether the platform accepted it.
+// See ClayWidgets_SetClipboardFunctions.
 typedef const char *(*ClayWidgets_GetClipboardTextFunction)(void *userData);
-typedef void (*ClayWidgets_SetClipboardTextFunction)(const char *textUtf8, void *userData);
-typedef bool (*ClayWidgets_TrySetClipboardTextFunction)(const char *textUtf8, void *userData);
+typedef bool (*ClayWidgets_SetClipboardTextFunction)(const char *textUtf8, void *userData);
 
 // Called when a compile-time cap is exceeded at runtime (scratch strings,
 // focus order, table columns) - once per category per frame. When no handler
@@ -306,15 +324,6 @@ typedef struct ClayWidgets_Theme {
     ClayWidgets_Spacing spacing;
 } ClayWidgets_Theme;
 
-// One eased scalar for a widget effect that a Clay property transition can't
-// express (e.g. a toggle knob's position). Keyed by element id; reclaimed when
-// its id stops being requested. See ClayWidgets__AnimTo.
-typedef struct ClayWidgets_AnimSlot {
-    uint32_t id;
-    uint32_t frame; // last frame this slot was requested; stale slots get reused
-    float value;    // current eased value
-} ClayWidgets_AnimSlot;
-
 // One entry of the generic per-widget state pool: a POD block keyed by element
 // id, zeroed when first claimed, retained across frames and recycled
 // least-recently-used under pool pressure. See ClayWidgets_GetState.
@@ -358,7 +367,6 @@ typedef struct ClayWidgets_Context {
     void *measureTextUserData;
     ClayWidgets_GetClipboardTextFunction getClipboardText;
     ClayWidgets_SetClipboardTextFunction setClipboardText;
-    ClayWidgets_TrySetClipboardTextFunction trySetClipboardText;
     bool clipboardFailed;
     void *clipboardUserData;
     ClayWidgets_ErrorHandlerFunction errorHandler;
@@ -381,15 +389,13 @@ typedef struct ClayWidgets_Context {
     uint32_t scrollMomentumIds[2];
     float scrollMomentumRemaining[2], scrollMomentumPosition[2];
 
-    // Per-widget eased scalars (Route B animations) plus the frame counter used
-    // to age out slots whose widget has disappeared. The counter is shared with
-    // the generic state pool below.
-    ClayWidgets_AnimSlot anims[CLAY_WIDGETS_MAX_ANIMS];
+    // Frame counter, used to age out state slots whose widget has disappeared.
     uint32_t animFrame;
 
     // Generic per-widget retained state, keyed by element id and recycled
     // least-recently-used. Used internally (scrollbar drag origin, tooltip
-    // dwell timer) and available to custom widgets via ClayWidgets_GetState.
+    // dwell timer, eased scalars) and available to custom widgets via
+    // ClayWidgets_GetState.
     ClayWidgets_StateSlot states[CLAY_WIDGETS_MAX_STATE_SLOTS];
 
     // Previous layout's wheel routes, resolved against current pointer hits
@@ -414,13 +420,12 @@ typedef struct ClayWidgets_Context {
     uint32_t focusOrder[CLAY_WIDGETS_MAX_FOCUSABLES];
     int32_t focusCount;
 
-    // Focus trap (modal). While a trap was active last frame, widgets declared
-    // outside it neither register for Tab focus nor keep keyboard focus, so
-    // Tab cycles the dialog and Enter can't activate controls behind the
-    // scrim. One frame of lag, like all pointer queries in this library.
-    uint32_t focusTrapId;     // set by BeginModal during this frame's layout
-    uint32_t focusTrapPrevId; // last frame's value; what registration checks
-    bool insideFocusTrap;     // true between BeginModal and EndModal
+    // Focus trap: the topmost modal as of last frame (or one that opened this
+    // frame). Widgets declared outside it neither register for Tab focus nor
+    // keep keyboard focus, so Tab cycles the dialog and Enter can't activate
+    // controls behind the scrim. One frame of lag, like all pointer queries
+    // in this library.
+    uint32_t focusTrapId;
     uint32_t textInputId;
     int32_t textCursor;
     int32_t textSelectionAnchor;
@@ -441,8 +446,15 @@ typedef struct ClayWidgets_Context {
     bool shortcutsBlocked;
     bool suppressPointerRelease; // A scrim consumed the press that started this gesture.
 
-    uint32_t openComboId;
-    uint32_t declaredOpenComboId;
+    // The one open popup (a combo's dropdown, a menu-bar menu or a context
+    // menu), by owner id; see the Popups section of core.h. popupDeclared is
+    // set each frame the owner shows up, so a popup whose owner has left the
+    // screen is closed by EndFrame.
+    uint32_t openPopupId;
+    uint32_t popupPanelId;     // the open popup's panel element
+    uint32_t popupReturnFocus; // takes focus back on Escape or a choice
+    bool popupDeclared;
+
     int32_t comboHighlightIndex;
     // Set when the keyboard moved the highlight (or the dropdown just opened)
     // so the dropdown scrolls the highlighted item into view. Not set on
@@ -450,9 +462,6 @@ typedef struct ClayWidgets_Context {
     // the wheel.
     bool comboScrollToHighlight;
 
-    uint32_t openMenuId;
-
-    uint32_t openContextMenuId;
     float contextMenuX;
     float contextMenuY;
 
@@ -473,10 +482,25 @@ typedef struct ClayWidgets_Context {
     ClayWidgets_ToastSlot toasts[CLAY_WIDGETS_MAX_TOASTS];
     int32_t toastCount;
 
-    // Column widths captured by BeginTable so TableRow can size its cells to
-    // match the header without the caller passing them again.
-    Clay_SizingAxis tableColWidths[12];
-    int32_t tableColCount;
+    // Open Begin/End tables, innermost last: the column widths BeginTable
+    // captured (so TableRow can size its cells to match the header without the
+    // caller passing them again) and the last row emitted, whose corners
+    // EndTable rounds - which row lands on the container's bottom edge is only
+    // known once the caller has stopped adding rows.
+    struct {
+        uint32_t lastRowId;
+        int32_t columnCount;
+        Clay_SizingAxis columnWidths[CLAY_WIDGETS_MAX_TABLE_COLUMNS];
+    } tables[CLAY_WIDGETS_MAX_TABLE_NESTING];
+    int32_t tableDepth;
+
+    // Open split panes, innermost last, so NextSplit and EndSplit need no
+    // arguments.
+    struct {
+        uint32_t id;
+        bool vertical;
+    } splits[CLAY_WIDGETS_MAX_SPLIT_NESTING];
+    int32_t splitDepth;
     int16_t overlayBases[16];
     int32_t overlayDepth;
     uint32_t modalIds[16];
@@ -486,9 +510,12 @@ typedef struct ClayWidgets_Context {
     int32_t modalCount;
     int32_t modalCountPrev;
     bool focusFirst;
-    ClayWidgets_Input disabledInputs[16];
-    ClayWidgets_Theme disabledThemes[16];
+    // Disabled scope (ClayWidgets_BeginDisabled): > 0 while widgets are inert.
+    // The live input and theme are parked here while the scope swaps in a
+    // zeroed input and a muted theme.
     int32_t disabledDepth;
+    ClayWidgets_Input enabledInput;
+    ClayWidgets_Theme enabledTheme;
     ClayWidgets_SemanticFunction semantic;
     void *semanticUserData;
     ClayWidgets_ImeFunction ime;
@@ -502,14 +529,6 @@ typedef struct ClayWidgets_Context {
     char typeAhead[64];
     int32_t typeAheadLength;
     float typeAheadTime;
-    int32_t tableDepth;
-    uint32_t tableIds[16];
-    // Last row emitted per open table, so EndTable can round the corners of the
-    // row that lands on the container's bottom edge - which is only known once
-    // the caller has stopped adding rows.
-    uint32_t tableLastRowIds[16];
-    Clay_SizingAxis tableSavedWidths[16][12];
-    int32_t tableSavedCounts[16];
     // Per-frame 3D edge / drop shadow requests, keyed by element id and painted
     // into the render command array by EndFrame. Cleared at BeginFrame.
     ClayWidgets_Decoration decorations[CLAY_WIDGETS_MAX_DECORATIONS];
@@ -517,7 +536,6 @@ typedef struct ClayWidgets_Context {
 
     uint32_t menuTriggers[32];
     int32_t menuTriggerCount, menuTriggerCountPrev;
-    uint32_t contextMenuReturnFocus;
 } ClayWidgets_Context;
 
 typedef struct ClayWidgets_SliderOptions {

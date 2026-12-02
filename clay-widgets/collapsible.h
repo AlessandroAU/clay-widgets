@@ -13,12 +13,12 @@
 //
 //   if (ClayWidgets_BeginCollapsible(&ui, CLAY_ID("Advanced"), CLAY_STRING("Advanced"), &showAdvanced)) {
 //       ClayWidgets_Checkbox(&ui, CLAY_ID("Verbose"), CLAY_STRING("Verbose logging"), &verbose);
-//       ClayWidgets_EndCollapsible(&ui, CLAY_ID("Advanced"));
+//       ClayWidgets_EndCollapsible(&ui);
 //   }
 //
 // Returns true while open (declare the body and call End only then).
 bool ClayWidgets_BeginCollapsible(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, bool *open);
-void ClayWidgets_EndCollapsible(ClayWidgets_Context *ctx, Clay_ElementId id);
+void ClayWidgets_EndCollapsible(ClayWidgets_Context *ctx);
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 
@@ -27,16 +27,10 @@ bool ClayWidgets_BeginCollapsible(ClayWidgets_Context *ctx, Clay_ElementId id, C
         return false;
     }
 
-    bool over = Clay_PointerOver(id);
-    if (over) {
-        ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
-    }
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, over);
-    bool clicked = ClayWidgets__ConsumeClick(ctx, over);
-    if (!clicked && ClayWidgets__ActivateFocused(ctx, id)) {
-        clicked = true;
-    }
-    if (clicked) {
+    ClayWidgets__Interaction interaction = ClayWidgets__InteractButton(ctx, id, id);
+    bool over = interaction.over;
+    bool focused = interaction.focused;
+    if (interaction.clicked) {
         *open = !(*open);
     }
 
@@ -63,17 +57,9 @@ bool ClayWidgets_BeginCollapsible(ClayWidgets_Context *ctx, Clay_ElementId id, C
                 .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
             },
         }) {
-            CLAY_TEXT(indicator, {
-                .textColor = ctx->theme.textMutedColor,
-                .fontId = ctx->theme.fontBody,
-                .fontSize = ctx->theme.fontSizeBody,
-            });
+            ClayWidgets__Text(ctx, indicator, ctx->theme.textMutedColor);
         }
-        CLAY_TEXT(title, {
-            .textColor = ctx->theme.textColor,
-            .fontId = ctx->theme.fontBody,
-            .fontSize = ctx->theme.fontSizeBody,
-        });
+        ClayWidgets__Text(ctx, title, ctx->theme.textColor);
     }
 
     if (!*open) {
@@ -81,7 +67,7 @@ bool ClayWidgets_BeginCollapsible(ClayWidgets_Context *ctx, Clay_ElementId id, C
     }
 
     // Body: indented under the header.
-    Clay_ElementId bodyId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsCollapsibleBody"), id.id);
+    Clay_ElementId bodyId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsCollapsibleBody"), 0);
     ClayWidgets__BeginElement(bodyId, CLAY__INIT(Clay_ElementDeclaration) {
         .layout = {
             .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIT(0, 0) },
@@ -94,8 +80,7 @@ bool ClayWidgets_BeginCollapsible(ClayWidgets_Context *ctx, Clay_ElementId id, C
     return true;
 }
 
-void ClayWidgets_EndCollapsible(ClayWidgets_Context *ctx, Clay_ElementId id) {
-    (void)id;
+void ClayWidgets_EndCollapsible(ClayWidgets_Context *ctx) {
     if (!ctx) {
         return;
     }

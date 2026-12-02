@@ -10,6 +10,9 @@ typedef enum ClayWidgets_ButtonVariant {
     CLAY_WIDGETS_BUTTON_PRIMARY = 1,
     CLAY_WIDGETS_BUTTON_DANGER  = 2,
 } ClayWidgets_ButtonVariant;
+
+// Zero-initialize for a plain button: default variant, enabled, sized to its
+// label.
 typedef struct ClayWidgets_ButtonOptions {
     ClayWidgets_ButtonVariant variant;
     bool disabled;
@@ -18,104 +21,54 @@ typedef struct ClayWidgets_ButtonOptions {
     // fixed square icon button or a full-width toolbar button.
     Clay_Sizing sizing;
 } ClayWidgets_ButtonOptions;
-bool ClayWidgets_ButtonEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, ClayWidgets_ButtonOptions options);
 
-bool ClayWidgets_Button(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text);
+// Returns true on the frame the button is clicked (a release over the button
+// the press started on, or Enter/Space while focused).
+bool ClayWidgets_Button(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, ClayWidgets_ButtonOptions options);
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 
-bool ClayWidgets_ButtonEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, ClayWidgets_ButtonOptions options) {
+bool ClayWidgets_Button(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, ClayWidgets_ButtonOptions options) {
     if (!ctx) {
         return false;
     }
-    options.disabled = options.disabled || ctx->disabledDepth > 0;
-    ClayWidgets__ButtonInteraction interaction = ClayWidgets__InteractButton(ctx, id, options.disabled, id);
+    ClayWidgets_BeginDisabled(ctx, options.disabled);
+    bool disabled = ctx->disabledDepth > 0;
+    ClayWidgets__Interaction interaction = ClayWidgets__InteractButton(ctx, id, id);
 
-
-    // Disabled: inert. No focus registration, no press/click tracking, always
-    // returns false. Muted fill (surfaceAlt mixed halfway to surface), muted
-    // text and a plain border, with no color transition.
-    if (options.disabled) {
-        Clay_Color color = ClayWidgets__MixColor(ctx->theme.surfaceAltColor, ctx->theme.surfaceColor, ctx->theme.disabledMix);
-
-        // Still raised: a classic disabled button keeps its 3D edge and greys
-        // out only the label.
-        ClayWidgets_SetEdge(ctx, id, CLAY_WIDGETS_EDGE_RAISED);
-        CLAY(id, {
-            .layout = {
-                .sizing = options.sizing,
-                .padding = CLAY_PADDING_ALL(ctx->theme.spacing.md),
-                .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
-            },
-            .backgroundColor = color,
-            .cornerRadius = CLAY_CORNER_RADIUS((float)ctx->theme.radiusMd),
-            .border = ClayWidgets__Border(ctx, ctx->theme.borderColor),
-        }) {
-            CLAY_TEXT(text, {
-                .textColor = ctx->theme.textMutedColor,
-                .fontId = ctx->theme.fontBody,
-                .fontSize = ctx->theme.fontSizeBody,
-                .textAlignment = CLAY_TEXT_ALIGN_CENTER,
-            });
-        }
-
-        ClayWidgets__Describe(ctx,id,CLAY_WIDGETS_ROLE_BUTTON,text,false,true);
-        return false;
+    // Per-variant resting / hover / pressed fills and text color. DEFAULT is
+    // theme-driven; PRIMARY and DANGER derive hover and pressed from their own
+    // base (the theme's accent, or the danger color badges and toasts share).
+    Clay_Color base = ctx->theme.surfaceAltColor;
+    Clay_Color hover = ctx->theme.hoverColor;
+    Clay_Color pressed = ctx->theme.pressedColor;
+    Clay_Color textColor = ctx->theme.textColor;
+    if (options.variant == CLAY_WIDGETS_BUTTON_PRIMARY || options.variant == CLAY_WIDGETS_BUTTON_DANGER) {
+        base = options.variant == CLAY_WIDGETS_BUTTON_PRIMARY ? ctx->theme.accentColor : ctx->theme.dangerColor;
+        hover = ClayWidgets__MixColor(base, CLAY__INIT(Clay_Color) {255, 255, 255, 255}, 0.12f);
+        pressed = ClayWidgets__MixColor(base, CLAY__INIT(Clay_Color) {0, 0, 0, 255}, 0.15f);
+        textColor = ctx->theme.onAccentColor;
     }
 
-    bool over = interaction.over;
-    bool focused = interaction.focused;
-    bool active = interaction.active;
-    bool clicked = interaction.clicked;
-
-    // Per-variant resting / hover / pressed fills and text color. DEFAULT keeps
-    // the original theme-driven look; PRIMARY and DANGER carry their own palette.
-    Clay_Color base;
-    Clay_Color hover;
-    Clay_Color pressed;
-    Clay_Color textColor;
-    switch (options.variant) {
-        case CLAY_WIDGETS_BUTTON_PRIMARY:
-            base = ctx->theme.accentColor;
-            hover = ClayWidgets__MixColor(ctx->theme.accentColor, CLAY__INIT(Clay_Color) {255, 255, 255, 255}, 0.12f);
-            pressed = ClayWidgets__MixColor(ctx->theme.accentColor, CLAY__INIT(Clay_Color) {0, 0, 0, 255}, 0.15f);
-            textColor = ctx->theme.onAccentColor;
-            break;
-        case CLAY_WIDGETS_BUTTON_DANGER:
-            // The theme's shared danger color (same as badges and toasts),
-            // with hover/pressed derived the same way as PRIMARY.
-            base = ctx->theme.dangerColor;
-            hover = ClayWidgets__MixColor(ctx->theme.dangerColor, CLAY__INIT(Clay_Color) {255, 255, 255, 255}, 0.12f);
-            pressed = ClayWidgets__MixColor(ctx->theme.dangerColor, CLAY__INIT(Clay_Color) {0, 0, 0, 255}, 0.15f);
-            textColor = ctx->theme.onAccentColor;
-            break;
-        case CLAY_WIDGETS_BUTTON_DEFAULT:
-        default:
-            base = ctx->theme.surfaceAltColor;
-            hover = ctx->theme.hoverColor;
-            pressed = ctx->theme.pressedColor;
-            textColor = ctx->theme.textColor;
-            break;
-    }
-
-    Clay_Color color = base;
-    if (active) {
-        color = pressed;
-    } else if (over) {
-        color = hover;
+    Clay_Color color = interaction.active ? pressed : interaction.over ? hover : base;
+    if (disabled) {
+        // Every variant flattens to the same muted plate with muted text.
+        color = ClayWidgets__MixColor(ctx->theme.surfaceAltColor, ctx->theme.surfaceColor, ctx->theme.disabledMix);
+        textColor = ctx->theme.textMutedColor;
     }
 
     // Pressed sinks the edge and, on a beveled theme, nudges the label a pixel
-    // down and right along with it - the classic "button goes in" cue.
+    // down and right along with it - the classic "button goes in" cue. A
+    // disabled button keeps its raised edge and greys out only the label.
     Clay_Padding padding = CLAY_PADDING_ALL(ctx->theme.spacing.md);
-    if (active && ClayWidgets__IsBeveled(ctx) && padding.right > 0 && padding.bottom > 0) {
+    if (interaction.active && ClayWidgets__IsBeveled(ctx) && padding.right > 0 && padding.bottom > 0) {
         padding.left = (uint16_t)(padding.left + 1);
         padding.top = (uint16_t)(padding.top + 1);
         padding.right = (uint16_t)(padding.right - 1);
         padding.bottom = (uint16_t)(padding.bottom - 1);
     }
-    ClayWidgets_SetEdge(ctx, id, active ? CLAY_WIDGETS_EDGE_SUNKEN : CLAY_WIDGETS_EDGE_RAISED);
-    if (focused) {
+    ClayWidgets_SetEdge(ctx, id, interaction.active ? CLAY_WIDGETS_EDGE_SUNKEN : CLAY_WIDGETS_EDGE_RAISED);
+    if (interaction.focused) {
         ClayWidgets__FocusRect(ctx, id);
     }
 
@@ -127,23 +80,17 @@ bool ClayWidgets_ButtonEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Stri
         },
         .backgroundColor = color,
         .cornerRadius = CLAY_CORNER_RADIUS((float)ctx->theme.radiusMd),
-        .border = ClayWidgets__Border(ctx, focused ? ctx->theme.focusRingColor : ctx->theme.borderColor),
+        .border = ClayWidgets__Border(ctx, interaction.focused ? ctx->theme.focusRingColor : ctx->theme.borderColor),
         .transition = ClayWidgets__ColorTransition(ctx),
     }) {
-        CLAY_TEXT(text, {
-            .textColor = textColor,
-            .fontId = ctx->theme.fontBody,
-            .fontSize = ctx->theme.fontSizeBody,
-            .textAlignment = CLAY_TEXT_ALIGN_CENTER,
-        });
+        Clay_TextElementConfig label = ClayWidgets__BodyText(ctx, textColor);
+        label.textAlignment = CLAY_TEXT_ALIGN_CENTER;
+        CLAY_TEXT(text, label);
     }
 
-    ClayWidgets__Describe(ctx,id,CLAY_WIDGETS_ROLE_BUTTON,text,false,options.disabled);
-    return clicked;
-}
-
-bool ClayWidgets_Button(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text) {
-    return ClayWidgets_ButtonEx(ctx, id, text, CLAY__INIT(ClayWidgets_ButtonOptions) {CLAY_WIDGETS_BUTTON_DEFAULT, false});
+    ClayWidgets__Describe(ctx, id, CLAY_WIDGETS_ROLE_BUTTON, text, false, false);
+    ClayWidgets_EndDisabled(ctx);
+    return interaction.clicked;
 }
 
 #endif

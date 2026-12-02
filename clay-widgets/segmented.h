@@ -7,8 +7,9 @@
 
 // A segmented control: a row of joined cells sharing one border, of which
 // exactly one is selected - a radio group that reads as a single toolbar
-// control. Click a cell to select it; when focused, Left/Right move the
-// selection. `*selectedIndex` is the caller-owned selection (0..count-1).
+// control. Click a cell to select it; when focused, Left/Right step the
+// selection and Home/End jump to the ends. `*selectedIndex` is the
+// caller-owned selection (0..count-1).
 // Returns true on the frame the selection changes.
 //
 //   static const Clay_String views[] = { CLAY_STRING("List"), CLAY_STRING("Grid") };
@@ -34,31 +35,19 @@ bool ClayWidgets_Segmented(
         return false;
     }
 
-    bool over = Clay_PointerOver(id);
-    if (over) {
-        ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
-    }
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, over);
-    bool changed = false;
-
+    bool focused = ClayWidgets__RegisterFocusable(ctx, id, ClayWidgets__Hovered(ctx, id));
+    int32_t initial = *selectedIndex;
     if (focused) {
-        if (ctx->input.keyRight) {
-            int32_t next = (*selectedIndex < 0) ? 0 : ClayWidgets__MinI32(*selectedIndex + 1, segmentCount - 1);
-            if (next != *selectedIndex) { *selectedIndex = next; changed = true; }
-        }
-        if (ctx->input.keyLeft) {
-            int32_t next = (*selectedIndex < 0) ? 0 : ClayWidgets__MaxI32(*selectedIndex - 1, 0);
-            if (next != *selectedIndex) { *selectedIndex = next; changed = true; }
-        }
+        ClayWidgets__NavigateIndex(ctx, id.id, segmentCount, selectedIndex, CLAY_WIDGETS__NAV_HORIZONTAL, NULL, NULL);
     }
 
     // Resolve clicks before layout so the new selection paints this frame.
     for (int32_t i = 0; i < segmentCount; i++) {
-        Clay_ElementId cellId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsSegment"), i);
-        if (ClayWidgets__ConsumeClick(ctx, Clay_PointerOver(cellId))) {
-            if (*selectedIndex != i) { *selectedIndex = i; changed = true; }
+        if (ClayWidgets__InteractRow(ctx, ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsSegment"), i)).clicked) {
+            *selectedIndex = i;
         }
     }
+    bool changed = initial != *selectedIndex;
 
     float r = (float)ctx->theme.radiusMd;
 
@@ -73,18 +62,17 @@ bool ClayWidgets_Segmented(
     }) {
         for (int32_t i = 0; i < segmentCount; i++) {
             Clay_ElementId cellId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsSegment"), i);
-            bool cellOver = Clay_PointerOver(cellId);
+            bool cellOver = ClayWidgets__Hovered(ctx, cellId);
             bool selected = (i == *selectedIndex);
 
             // Classic segments are a row of toolbar buttons: the chosen one is
             // pushed in and keeps the control face, rather than filling with the
             // accent color the way the flat themes mark it.
-            bool beveled = ClayWidgets__IsBeveled(ctx);
-            Clay_Color cellBg = ctx->theme.surfaceAltColor;
+            ClayWidgets__RowColors colors = { ctx->theme.surfaceAltColor, ctx->theme.textColor };
             if (selected) {
-                cellBg = beveled ? ctx->theme.pressedColor : ctx->theme.accentColor;
+                colors = ClayWidgets__ToggledColors(ctx);
             } else if (cellOver) {
-                cellBg = ctx->theme.hoverColor;
+                colors.background = ctx->theme.hoverColor;
             }
             ClayWidgets_SetEdge(ctx, cellId, selected ? CLAY_WIDGETS_EDGE_SUNKEN : CLAY_WIDGETS_EDGE_RAISED);
             if (focused && selected) {
@@ -108,14 +96,14 @@ bool ClayWidgets_Segmented(
                     },
                     .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
                 },
-                .backgroundColor = cellBg,
+                .backgroundColor = colors.background,
                 .cornerRadius = cr,
                 .border = ClayWidgets__EdgeBorder(ctx, ctx->theme.borderColor,
                     CLAY__INIT(Clay_BorderWidth) { (uint16_t)(i > 0 ? 1 : 0), 0, 0, 0, 0 }),
                 .transition = ClayWidgets__ColorTransition(ctx),
             }) {
                 CLAY_TEXT(segments[i], {
-                    .textColor = (selected && !beveled) ? ctx->theme.surfaceColor : ctx->theme.textColor,
+                    .textColor = colors.text,
                     .fontId = ctx->theme.fontBody,
                     .fontSize = ctx->theme.fontSizeBody,
                     .wrapMode = CLAY_TEXT_WRAP_NONE,

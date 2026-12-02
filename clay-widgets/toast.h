@@ -12,7 +12,7 @@
 // the timers down and, while any are active, draws a floating stack of cards
 // at the bottom center, on top of everything, newest nearest the screen edge.
 //
-//   if (ClayWidgets_Button(&ui, CLAY_ID("Save"), CLAY_STRING("Save"))) {
+//   if (ClayWidgets_Button(&ui, CLAY_ID("Save"), CLAY_STRING("Save"), {})) {
 //       ClayWidgets_ShowToast(&ui, CLAY_STRING("Saved"), CLAY_WIDGETS_BADGE_SUCCESS, 2.5f);
 //   }
 //   ...
@@ -138,12 +138,7 @@ void ClayWidgets_ToastLayer(ClayWidgets_Context *ctx) {
                     .backgroundColor = ctx->theme.surfaceAltColor,
                     .cornerRadius = { .topLeft = rInner, .topRight = rOuter, .bottomLeft = rInner, .bottomRight = rOuter },
                 }) {
-                    CLAY_TEXT(message, {
-                        .textColor = ctx->theme.textColor,
-                        .fontId = ctx->theme.fontBody,
-                        .fontSize = ctx->theme.fontSizeBody,
-                        .wrapMode = CLAY_TEXT_WRAP_NONE,
-                    });
+                    ClayWidgets__TextLine(ctx, message, ctx->theme.textColor);
                 }
             }
         }

@@ -66,15 +66,12 @@ static int32_t ClayWidgets__NextRowBreak(
     const char *text,
     int32_t lineEnd,
     int32_t rowStart,
-    float availWidth,
-    uint16_t fontId,
-    uint16_t fontSize,
-    uint16_t letterSpacing
+    float availWidth
 ) {
     if (rowStart >= lineEnd || availWidth >= CLAY_WIDGETS__NO_WRAP_WIDTH) {
         return lineEnd;
     }
-    if (ClayWidgets__MeasureWidth(ctx, text + rowStart, lineEnd - rowStart, fontId, fontSize, letterSpacing) <= availWidth) {
+    if (ClayWidgets__MeasureWidth(ctx, text + rowStart, lineEnd - rowStart) <= availWidth) {
         return lineEnd;
     }
 
@@ -90,7 +87,7 @@ static int32_t ClayWidgets__NextRowBreak(
         while (i < lineEnd && text[i] != ' ') {
             i = ClayWidgets__Utf8NextBoundary(text, lineEnd, i);
         }
-        if (ClayWidgets__MeasureWidth(ctx, text + rowStart, i - rowStart, fontId, fontSize, letterSpacing) > availWidth) {
+        if (ClayWidgets__MeasureWidth(ctx, text + rowStart, i - rowStart) > availWidth) {
             if (wordStart > rowStart) {
                 return wordStart; // wrap before this word; its leading spaces stay behind
             }
@@ -102,7 +99,7 @@ static int32_t ClayWidgets__NextRowBreak(
                 if (next <= fit || next > i) {
                     break;
                 }
-                if (ClayWidgets__MeasureWidth(ctx, text + rowStart, next - rowStart, fontId, fontSize, letterSpacing) > availWidth) {
+                if (ClayWidgets__MeasureWidth(ctx, text + rowStart, next - rowStart) > availWidth) {
                     break;
                 }
                 fit = next;
@@ -137,9 +134,6 @@ static int32_t ClayWidgets__RowIndexForOffset(
     int32_t length,
     int32_t offset,
     float availWidth,
-    uint16_t fontId,
-    uint16_t fontSize,
-    uint16_t letterSpacing,
     int32_t *rowStartOut
 ) {
     int32_t lineStart = 0;
@@ -148,7 +142,7 @@ static int32_t ClayWidgets__RowIndexForOffset(
         int32_t lineEnd = ClayWidgets__LineEnd(text, length, lineStart);
         int32_t rowStart = lineStart;
         for (;;) {
-            int32_t rowEnd = ClayWidgets__NextRowBreak(ctx, text, lineEnd, rowStart, availWidth, fontId, fontSize, letterSpacing);
+            int32_t rowEnd = ClayWidgets__NextRowBreak(ctx, text, lineEnd, rowStart, availWidth);
             bool lastRowOfLine = rowEnd >= lineEnd;
             if (offset <= lineEnd && (offset < rowEnd || lastRowOfLine)) {
                 *rowStartOut = rowStart;
@@ -181,10 +175,7 @@ static int32_t ClayWidgets__TextAreaHit(
     float scrollOffsetX,
     float scrollOffsetY,
     float lineHeight,
-    float availWidth,
-    uint16_t fontId,
-    uint16_t fontSize,
-    uint16_t letterSpacing
+    float availWidth
 ) {
     float localY = mouseY - contentBox.y - scrollOffsetY;
     int32_t targetRow = (localY >= 0.0f && lineHeight > 0.0f) ? (int32_t)(localY / lineHeight) : 0;
@@ -199,12 +190,12 @@ static int32_t ClayWidgets__TextAreaHit(
         int32_t lineEnd = ClayWidgets__LineEnd(buffer, length, lineStart);
         int32_t rowStart = lineStart;
         for (;;) {
-            int32_t rowEnd = ClayWidgets__NextRowBreak(ctx, buffer, lineEnd, rowStart, availWidth, fontId, fontSize, letterSpacing);
+            int32_t rowEnd = ClayWidgets__NextRowBreak(ctx, buffer, lineEnd, rowStart, availWidth);
             bool lastRowOfLine = rowEnd >= lineEnd;
             bool lastRowOfDoc = lastRowOfLine && lineEnd >= length;
             if (row == targetRow || lastRowOfDoc) {
                 int32_t hit = rowStart + ClayWidgets__FindCursorFromLocalX(
-                    ctx, buffer + rowStart, rowEnd - rowStart, localX, fontId, fontSize, letterSpacing);
+                    ctx, buffer + rowStart, rowEnd - rowStart, localX);
                 return ClayWidgets__AvoidWrapBreak(buffer, hit, rowStart, rowEnd, lineEnd);
             }
             row++;
@@ -228,9 +219,9 @@ bool ClayWidgets_TextArea(
     if (!ctx || !buffer || capacity <= 0) {
         return false;
     }
-    options.disabled = options.disabled || ctx->disabledDepth > 0;
+    ClayWidgets_BeginDisabled(ctx, options.disabled);
+    options.disabled = ctx->disabledDepth > 0;
     if (options.disabled && ctx->activeId == id.id) ctx->activeId = 0;
-
 
     int32_t length = ClayWidgets__StrLenBounded(buffer, capacity - 1);
     bool changed = false;
@@ -238,49 +229,20 @@ bool ClayWidgets_TextArea(
 
     const uint16_t fontId = ctx->theme.fontBody;
     const uint16_t fontSize = ctx->theme.fontSizeBody;
-    const uint16_t letterSpacing = 0;
     const float caretPad = 2.0f;
-    Clay_ElementId fieldId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsTextAreaField"), id.id);
-    Clay_ElementId contentId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsTextAreaContent"), id.id);
-    Clay_ElementId scrollTrackId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsScrollBarTrack"), contentId.id);
+    Clay_ElementId fieldId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsTextAreaField"), 0);
+    Clay_ElementId contentId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsTextAreaContent"), 0);
+    Clay_ElementId scrollTrackId = ClayWidgets__ChildId(contentId, CLAY_STRING("ClayWidgetsScrollBarTrack"), 0);
 
-    Clay_Dimensions lineMetrics = ClayWidgets__MeasureSlice(ctx, "Ag", 2, fontId, fontSize, letterSpacing);
+    Clay_Dimensions lineMetrics = ClayWidgets__MeasureSlice(ctx, "Ag", 2);
     float lineHeight = lineMetrics.height > 0.0f ? lineMetrics.height : (float)fontSize;
 
-    bool over = Clay_PointerOver(id);
-    // I-beam over the editable text, held through a drag-selection even when
-    // the pointer leaves the field. The scrollbar emitted below overwrites
-    // this with the pointer cursor when its thumb is hovered.
-    if (!options.disabled && (over || (ctx->textInputId == id.id && ctx->textPointerSelecting))) {
-        ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_TEXT);
-    }
-    if (options.disabled) {
-        if (ctx->focusedId == id.id) {
-            ctx->focusedId = 0;
-        }
-    } else {
-        ClayWidgets__RegisterFocusable(ctx, id, over);
-        if (ctx->input.pointerPressed && !over && ctx->focusedId == id.id) {
-            ctx->focusedId = 0;
-        }
-    }
-    bool focused = !options.disabled && (ctx->focusedId == id.id);
-
-    bool justFocused = focused && ctx->textInputId != id.id;
-    if (justFocused) {
-        ctx->textInputId = id.id;
-        ctx->textCursor = length;
-        ctx->textSelectionAnchor = length;
-        ctx->textScrollX = 0.0f;
-        ctx->textPreferredX = -1.0f;
-        ctx->textPointerSelecting = false;
-        ctx->caretBlinkTime = 0.0f;
-    }
-    if (ctx->textInputId == id.id) {
-        ClayWidgets__ClampSelectionToLength(ctx, length);
-        while (ctx->textCursor > 0 && ctx->textCursor < length && ClayWidgets__IsUtf8ContinuationByte((unsigned char)buffer[ctx->textCursor])) --ctx->textCursor;
-        while (ctx->textSelectionAnchor > 0 && ctx->textSelectionAnchor < length && ClayWidgets__IsUtf8ContinuationByte((unsigned char)buffer[ctx->textSelectionAnchor])) --ctx->textSelectionAnchor;
-    }
+    // The scrollbar emitted below overwrites the I-beam with the pointer
+    // cursor when its thumb is hovered.
+    ClayWidgets__EditFocusState focus = ClayWidgets__EditFocus(ctx, id, buffer, length);
+    bool over = focus.over;
+    bool focused = focus.focused;
+    bool justFocused = focus.justFocused;
     int32_t prevCursor = ctx->textCursor;
     int32_t prevAnchor = ctx->textSelectionAnchor;
 
@@ -307,39 +269,15 @@ bool ClayWidgets_TextArea(
     ClayWidgets__RegisterWheelRoute(ctx, contentId,
         canScrollVertically && !options.disabled ? id.id : 0);
 
-    if (focused && contentData.found) {
-        // Clicks on the scrollbar drag the thumb (scroll-bar.h); they must not
-        // also re-place the caret underneath it.
-        bool overScrollBar = Clay_PointerOver(scrollTrackId);
-        if (ctx->input.pointerPressed && over && !overScrollBar) {
-            int32_t hit = ClayWidgets__TextAreaHit(ctx, buffer, length,
-                ctx->input.mouseX, ctx->input.mouseY, contentData.boundingBox,
-                scrollOffsetX, scrollOffsetY, lineHeight, wrapWidth, fontId, fontSize, letterSpacing);
-            bool isDoubleClick = ClayWidgets__WasDoubleClick(ctx, id.id);
-            ClayWidgets__RecordClick(ctx, id.id);
-
-            int32_t wordStart = 0;
-            int32_t wordEnd = 0;
-            if (isDoubleClick && length > 0) {
-                ClayWidgets__FindWordBounds(buffer, length, hit, &wordStart, &wordEnd);
-            }
-
-            if (wordEnd > wordStart) {
-                ctx->textSelectionAnchor = wordStart;
-                ctx->textCursor = wordEnd;
-                ctx->textPreferredX = -1.0f;
-                ctx->textPointerSelecting = false;
-                ctx->caretBlinkTime = 0.0f;
-            } else {
-                ClayWidgets__MoveCaret(ctx, hit, ctx->input.shiftDown);
-                ctx->textPointerSelecting = true;
-            }
-        } else if (ctx->input.pointerDown && ctx->textPointerSelecting) {
-            int32_t hit = ClayWidgets__TextAreaHit(ctx, buffer, length,
-                ctx->input.mouseX, ctx->input.mouseY, contentData.boundingBox,
-                scrollOffsetX, scrollOffsetY, lineHeight, wrapWidth, fontId, fontSize, letterSpacing);
-            ClayWidgets__MoveCaret(ctx, hit, true);
-        }
+    // Clicks on the scrollbar drag the thumb (scroll-bar.h); they must not
+    // also re-place the caret underneath it.
+    bool pressedInside = focused && contentData.found && ctx->input.pointerPressed && over
+        && !Clay_PointerOver(scrollTrackId);
+    if (focused && contentData.found && ClayWidgets__EditPointerActive(ctx, pressedInside)) {
+        int32_t hit = ClayWidgets__TextAreaHit(ctx, buffer, length,
+            ctx->input.mouseX, ctx->input.mouseY, contentData.boundingBox,
+            scrollOffsetX, scrollOffsetY, lineHeight, wrapWidth);
+        ClayWidgets__EditPointer(ctx, id, buffer, length, pressedInside, hit);
     }
     if (ctx->input.pointerReleased) {
         ctx->textPointerSelecting = false;
@@ -350,31 +288,7 @@ bool ClayWidgets_TextArea(
         transaction = ClayWidgets__BeginEdit(ctx, id, buffer, &length, capacity, options.readOnly,
             options.history, options.validate, options.result);
         bool extend = ctx->input.shiftDown;
-        bool hadSelection = ClayWidgets__HasSelection(ctx);
-        int32_t selStart = 0;
-        int32_t selEnd = 0;
-        ClayWidgets__SelectionRange(ctx, &selStart, &selEnd);
-
-        if (ctx->input.keySelectAll && length > 0) {
-            ctx->textSelectionAnchor = 0;
-            ctx->textCursor = length;
-            ctx->textPreferredX = -1.0f;
-            ctx->caretBlinkTime = 0.0f;
-        }
-
-        if (ctx->input.keyLeft) {
-            int32_t target = (hadSelection && !extend)
-                ? selStart
-                : (ctx->input.controlDown ? ClayWidgets__WordLeft(buffer, ctx->textCursor) : ClayWidgets__Utf8PrevBoundary(buffer, ctx->textCursor));
-            ClayWidgets__MoveCaret(ctx, target, extend);
-        }
-
-        if (ctx->input.keyRight) {
-            int32_t target = (hadSelection && !extend)
-                ? selEnd
-                : (ctx->input.controlDown ? ClayWidgets__WordRight(buffer, length, ctx->textCursor) : ClayWidgets__Utf8NextBoundary(buffer, length, ctx->textCursor));
-            ClayWidgets__MoveCaret(ctx, target, extend);
-        }
+        ClayWidgets__EditMoveKeys(ctx, buffer, length);
 
         // Up/Down move by visual row (a wrapped hard line is several rows),
         // keeping the caret's preferred horizontal position: stepping through
@@ -392,7 +306,7 @@ bool ClayWidgets_TextArea(
             int32_t prevRowStart = -1;
             int32_t rowEnd;
             for (;;) {
-                rowEnd = ClayWidgets__NextRowBreak(ctx, buffer, lineEnd, rowStart, wrapWidth, fontId, fontSize, letterSpacing);
+                rowEnd = ClayWidgets__NextRowBreak(ctx, buffer, lineEnd, rowStart, wrapWidth);
                 if (ctx->textCursor < rowEnd || rowEnd >= lineEnd) {
                     break;
                 }
@@ -402,14 +316,14 @@ bool ClayWidgets_TextArea(
 
             float caretX = ctx->textPreferredX >= 0.0f
                 ? ctx->textPreferredX
-                : ClayWidgets__MeasureWidth(ctx, buffer + rowStart, ctx->textCursor - rowStart, fontId, fontSize, letterSpacing);
+                : ClayWidgets__MeasureWidth(ctx, buffer + rowStart, ctx->textCursor - rowStart);
             int32_t target;
             bool jumpedToBoundary = false; // Up on the first row / Down on the last
             if (ctx->input.keyUp) {
                 if (prevRowStart >= 0) {
                     // Previous row of the same hard line.
                     target = prevRowStart + ClayWidgets__FindCursorFromLocalX(
-                        ctx, buffer + prevRowStart, rowStart - prevRowStart, caretX, fontId, fontSize, letterSpacing);
+                        ctx, buffer + prevRowStart, rowStart - prevRowStart, caretX);
                     target = ClayWidgets__AvoidWrapBreak(buffer, target, prevRowStart, rowStart, lineEnd);
                 } else if (lineStart == 0) {
                     target = 0; // no row above: go to the very start
@@ -419,21 +333,21 @@ bool ClayWidgets_TextArea(
                     int32_t prevLineEnd = lineStart - 1;
                     int32_t prevRow = ClayWidgets__LineStart(buffer, prevLineEnd);
                     for (;;) {
-                        int32_t prevRowEnd = ClayWidgets__NextRowBreak(ctx, buffer, prevLineEnd, prevRow, wrapWidth, fontId, fontSize, letterSpacing);
+                        int32_t prevRowEnd = ClayWidgets__NextRowBreak(ctx, buffer, prevLineEnd, prevRow, wrapWidth);
                         if (prevRowEnd >= prevLineEnd) {
                             break;
                         }
                         prevRow = prevRowEnd;
                     }
                     target = prevRow + ClayWidgets__FindCursorFromLocalX(
-                        ctx, buffer + prevRow, prevLineEnd - prevRow, caretX, fontId, fontSize, letterSpacing);
+                        ctx, buffer + prevRow, prevLineEnd - prevRow, caretX);
                 }
             } else {
                 if (rowEnd < lineEnd) {
                     // Next row of the same hard line.
-                    int32_t nextRowEnd = ClayWidgets__NextRowBreak(ctx, buffer, lineEnd, rowEnd, wrapWidth, fontId, fontSize, letterSpacing);
+                    int32_t nextRowEnd = ClayWidgets__NextRowBreak(ctx, buffer, lineEnd, rowEnd, wrapWidth);
                     target = rowEnd + ClayWidgets__FindCursorFromLocalX(
-                        ctx, buffer + rowEnd, nextRowEnd - rowEnd, caretX, fontId, fontSize, letterSpacing);
+                        ctx, buffer + rowEnd, nextRowEnd - rowEnd, caretX);
                     target = ClayWidgets__AvoidWrapBreak(buffer, target, rowEnd, nextRowEnd, lineEnd);
                 } else if (lineEnd >= length) {
                     target = length; // no row below: go to the very end
@@ -442,9 +356,9 @@ bool ClayWidgets_TextArea(
                     // First row of the next hard line.
                     int32_t nextStart = lineEnd + 1;
                     int32_t nextLineEnd = ClayWidgets__LineEnd(buffer, length, nextStart);
-                    int32_t nextRowEnd = ClayWidgets__NextRowBreak(ctx, buffer, nextLineEnd, nextStart, wrapWidth, fontId, fontSize, letterSpacing);
+                    int32_t nextRowEnd = ClayWidgets__NextRowBreak(ctx, buffer, nextLineEnd, nextStart, wrapWidth);
                     target = nextStart + ClayWidgets__FindCursorFromLocalX(
-                        ctx, buffer + nextStart, nextRowEnd - nextStart, caretX, fontId, fontSize, letterSpacing);
+                        ctx, buffer + nextStart, nextRowEnd - nextStart, caretX);
                     target = ClayWidgets__AvoidWrapBreak(buffer, target, nextStart, nextRowEnd, nextLineEnd);
                 }
             }
@@ -465,76 +379,8 @@ bool ClayWidgets_TextArea(
             ClayWidgets__MoveCaret(ctx, (ctx->input.controlDown ? length : ClayWidgets__LineEnd(buffer, length, ctx->textCursor)), extend);
         }
 
-        if (ctx->input.keyBackspace) {
-            if (ClayWidgets__DeleteSelection(buffer, &length, ctx)) {
-                changed = true;
-            } else if (ctx->textCursor > 0) {
-                int32_t from = ctx->input.controlDown ? ClayWidgets__WordLeft(buffer, ctx->textCursor) : ClayWidgets__Utf8PrevBoundary(buffer, ctx->textCursor);
-                memmove(buffer + from, buffer + ctx->textCursor, (size_t)(length - ctx->textCursor + 1));
-                length -= (ctx->textCursor - from);
-                ClayWidgets__MoveCaret(ctx, from, false);
-                changed = true;
-            }
-        }
-
-        if (ctx->input.keyDelete) {
-            if (ClayWidgets__DeleteSelection(buffer, &length, ctx)) {
-                changed = true;
-            } else if (ctx->textCursor < length) {
-                int32_t to = ctx->input.controlDown ? ClayWidgets__WordRight(buffer, length, ctx->textCursor) : ClayWidgets__Utf8NextBoundary(buffer, length, ctx->textCursor);
-                memmove(buffer + ctx->textCursor, buffer + to, (size_t)(length - to + 1));
-                length -= (to - ctx->textCursor);
-                ctx->caretBlinkTime = 0.0f;
-                changed = true;
-            }
-        }
-
-        if ((ctx->input.keyCopy || ctx->input.keyCut) && ClayWidgets__HasSelection(ctx)) {
-            int32_t copyStart = 0;
-            int32_t copyEnd = 0;
-            ClayWidgets__SelectionRange(ctx, &copyStart, &copyEnd);
-            bool copied = ClayWidgets__CopyToClipboard(ctx, buffer + copyStart, copyEnd - copyStart);
-            if (copied && ctx->input.keyCut && ClayWidgets__DeleteSelection(buffer, &length, ctx)) {
-                changed = true;
-            }
-        }
-
-        if (ctx->input.keyPaste && ctx->getClipboardText) {
-            const char *clip = ctx->getClipboardText(ctx->clipboardUserData);
-            if (clip) {
-                int32_t start, end;
-                ClayWidgets__SelectionRange(ctx, &start, &end);
-                int32_t available = capacity - 1 - length + (end - start);
-                int32_t count = ClayWidgets__StrLenBounded(clip, available);
-                char *normalized = NULL;
-                if (memchr(clip, '\r', (size_t)count)) {
-                    // CRLF occupies one output byte. Keep reading until the normalized
-                    // prefix fills the available space, then insert it on a UTF-8 boundary.
-                    normalized = count <= (int32_t)sizeof(ctx->clipboardScratch)
-                        ? ctx->clipboardScratch : (char *)malloc((size_t)count);
-                    if (normalized) {
-                        int32_t written = 0;
-                        while (written < count && *clip) {
-                            char c = *clip++;
-                            if (c == '\r' && *clip == '\n') ++clip;
-                            normalized[written++] = c == '\r' ? '\n' : c;
-                        }
-                        count = written;
-                    } else {
-                        ctx->clipboardFailed = true;
-                        count = 0;
-                    }
-                    clip = normalized;
-                }
-                if (ClayWidgets__InsertTextAtCaret(ctx, buffer, &length, capacity, clip, count)) changed = true;
-                if (normalized && normalized != ctx->clipboardScratch) free(normalized);
-            }
-        }
-
-        if (ctx->input.textUtf8 && ctx->input.textUtf8Length > 0) {
-            if (ClayWidgets__InsertTextAtCaret(ctx, buffer, &length, capacity, ctx->input.textUtf8, ctx->input.textUtf8Length)) {
-                changed = true;
-            }
+        if (ClayWidgets__EditChangeKeys(ctx, buffer, &length, capacity, true)) {
+            changed = true;
         }
 
         if (ctx->input.keyEnter && !ctx->input.controlDown) {
@@ -563,8 +409,8 @@ bool ClayWidgets_TextArea(
         float viewHeight = scrollData.scrollContainerDimensions.height;
         int32_t caretRowStart = 0;
         int32_t caretRow = ClayWidgets__RowIndexForOffset(ctx, buffer, length, ctx->textCursor,
-            wrapWidth, fontId, fontSize, letterSpacing, &caretRowStart);
-        float caretX = ClayWidgets__MeasureWidth(ctx, buffer + caretRowStart, ctx->textCursor - caretRowStart, fontId, fontSize, letterSpacing);
+            wrapWidth, &caretRowStart);
+        float caretX = ClayWidgets__MeasureWidth(ctx, buffer + caretRowStart, ctx->textCursor - caretRowStart);
         float caretTop = (float)caretRow * lineHeight;
 
         if (viewHeight > 0.0f) {
@@ -574,7 +420,7 @@ bool ClayWidgets_TextArea(
             } else if (caretTop + lineHeight > -y + viewHeight) {
                 y = -(caretTop + lineHeight - viewHeight);
             }
-            scrollData.scrollPosition->y = ClayWidgets__ClampF32(y, -1.0e9f, 0.0f);
+            scrollData.scrollPosition->y = ClayWidgets__Clamp(y, -1.0e9f, 0.0f);
         }
         if (viewWidth > 0.0f) {
             float x = scrollData.scrollPosition->x;
@@ -583,7 +429,7 @@ bool ClayWidgets_TextArea(
             } else if (caretX > -x + viewWidth - caretPad) {
                 x = -(caretX - viewWidth + caretPad);
             }
-            scrollData.scrollPosition->x = ClayWidgets__ClampF32(x, -1.0e9f, 0.0f);
+            scrollData.scrollPosition->x = ClayWidgets__Clamp(x, -1.0e9f, 0.0f);
         }
     }
 
@@ -624,9 +470,7 @@ bool ClayWidgets_TextArea(
                     .bottom = ctx->theme.spacing.sm,
                 },
             },
-            .backgroundColor = options.disabled
-                ? ClayWidgets__MixColor(ctx->theme.fieldColor, ctx->theme.surfaceColor, ctx->theme.disabledMix)
-                : ((focused && !ClayWidgets__IsBeveled(ctx)) ? ctx->theme.hoverColor : ctx->theme.fieldColor),
+            .backgroundColor = ClayWidgets__FieldFill(ctx, focused),
             .cornerRadius = CLAY_CORNER_RADIUS((float)ctx->theme.radiusMd),
             .border = ClayWidgets__Border(ctx, focused ? ctx->theme.focusRingColor : ctx->theme.borderColor),
         }) {
@@ -659,10 +503,8 @@ bool ClayWidgets_TextArea(
             // with CLAY_CLIP_TO_ATTACHED_PARENT; see scroll-bar.h.)
             float overlayClampMinY = -3.4e38f;
             float overlayClampMaxY = 3.4e38f;
-            if (ctx->scrollPanelDepth > 0 && ctx->scrollPanelDepth <= CLAY_WIDGETS_MAX_SCROLL_NESTING) {
-                Clay_ElementId panelClipId = CLAY__INIT(Clay_ElementId) CLAY__DEFAULT_STRUCT;
-                panelClipId.id = ctx->scrollPanelStack[ctx->scrollPanelDepth - 1];
-                Clay_ElementData panelClipData = Clay_GetElementData(panelClipId);
+            {
+                Clay_ElementData panelClipData = Clay_GetElementData(ClayWidgets__CurrentScrollPanel(ctx));
                 if (panelClipData.found) {
                     overlayClampMinY = panelClipData.boundingBox.y;
                     overlayClampMaxY = panelClipData.boundingBox.y + panelClipData.boundingBox.height;
@@ -675,7 +517,7 @@ bool ClayWidgets_TextArea(
                 int32_t lineEnd = ClayWidgets__LineEnd(buffer, length, lineStart);
                 int32_t rowStart = lineStart;
                 for (;;) {
-                    int32_t rowEnd = ClayWidgets__NextRowBreak(ctx, buffer, lineEnd, rowStart, wrapWidth, fontId, fontSize, letterSpacing);
+                    int32_t rowEnd = ClayWidgets__NextRowBreak(ctx, buffer, lineEnd, rowStart, wrapWidth);
                     bool lastRowOfLine = rowEnd >= lineEnd;
                     // A caret at a wrap break belongs to the following row;
                     // one at the hard line end belongs to the line's last row.
@@ -708,8 +550,8 @@ bool ClayWidgets_TextArea(
                         if (overlayVisible && showSelection && selEnd > rowStart && selStart <= rowEnd) {
                             int32_t from = ClayWidgets__MaxI32(selStart, rowStart);
                             int32_t to = ClayWidgets__MinI32(selEnd, rowEnd);
-                            float fromX = ClayWidgets__MeasureWidth(ctx, buffer + rowStart, from - rowStart, fontId, fontSize, letterSpacing);
-                            float toX = ClayWidgets__MeasureWidth(ctx, buffer + rowStart, to - rowStart, fontId, fontSize, letterSpacing);
+                            float fromX = ClayWidgets__MeasureWidth(ctx, buffer + rowStart, from - rowStart);
+                            float toX = ClayWidgets__MeasureWidth(ctx, buffer + rowStart, to - rowStart);
                             if (toX > fromX) {
                                 CLAY_AUTO_ID({
                                     .layout = {
@@ -756,7 +598,7 @@ bool ClayWidgets_TextArea(
                         }
 
                         if (caretOnRow && overlayVisible) {
-                            float caretX = ClayWidgets__MeasureWidth(ctx, buffer + rowStart, ctx->textCursor - rowStart, fontId, fontSize, letterSpacing);
+                            float caretX = ClayWidgets__MeasureWidth(ctx, buffer + rowStart, ctx->textCursor - rowStart);
                             CLAY_AUTO_ID({
                                 .layout = {
                                     .sizing = {
@@ -802,16 +644,17 @@ bool ClayWidgets_TextArea(
     ClayWidgets_SemanticNode semantic = {0};
     semantic.id = id; semantic.role = CLAY_WIDGETS_ROLE_TEXT_FIELD; semantic.label = label;
     semantic.value = CLAY__INIT(Clay_String) { .length = length, .chars = buffer };
-    semantic.disabled = options.disabled; semantic.readOnly = options.readOnly;
+    semantic.readOnly = options.readOnly;
     ClayWidgets_Semantic(ctx, semantic);
     if (focused && !options.readOnly) {
         int32_t rowStart = 0;
-        int32_t row = ClayWidgets__RowIndexForOffset(ctx,buffer,length,ctx->textCursor,wrapWidth,fontId,fontSize,letterSpacing,&rowStart);
-        float x = ClayWidgets__MeasureWidth(ctx,buffer+rowStart,ctx->textCursor-rowStart,fontId,fontSize,letterSpacing);
+        int32_t row = ClayWidgets__RowIndexForOffset(ctx,buffer,length,ctx->textCursor,wrapWidth,&rowStart);
+        float x = ClayWidgets__MeasureWidth(ctx,buffer+rowStart,ctx->textCursor-rowStart);
         float y = row * lineHeight;
         if (scrollData.found && scrollData.scrollPosition) { x += scrollData.scrollPosition->x; y += scrollData.scrollPosition->y; }
         ClayWidgets__Composition(ctx,contentId,x,y,lineHeight);
     }
+    ClayWidgets_EndDisabled(ctx);
     return changed;
 }
 

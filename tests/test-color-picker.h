@@ -100,7 +100,7 @@ static void TestColorPickerDisabled(void) {
     picker.Run(input);
     CHECK(!picker.changed && SameColor(picker.color, before) && ui.activeId == 0 && ui.focusCount == 0);
     picker.options.disabled = false;
-    Frame(MakeInput(), [&]() { ClayWidgets_BeginDisabled(&ui); picker.Draw(); ClayWidgets_EndDisabled(&ui); });
+    Frame(MakeInput(), [&]() { ClayWidgets_BeginDisabled(&ui, true); picker.Draw(); ClayWidgets_EndDisabled(&ui); });
     CHECK(!picker.changed && SameColor(picker.color, before) && ui.focusCount == 0);
     CHECK(!ClayWidgets_ColorPicker(nullptr, picker.id, &picker.color, picker.options));
     CHECK(!ClayWidgets_ColorPicker(&ui, picker.id, nullptr, picker.options));

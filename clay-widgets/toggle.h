@@ -9,20 +9,18 @@
 // bound bool) but reads as a sliding pill: the track fills with the accent
 // color when on and a round knob slides from left (off) to right (on). Pass an
 // empty label for a compact, label-less switch. Returns true on the frame the
-// value changes. ToggleEx adds a disabled flag (inert, muted, returns false).
-bool ClayWidgets_ToggleEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, bool *value, bool disabled);
+// value changes. Wrap it in ClayWidgets_BeginDisabled to grey it out.
 bool ClayWidgets_Toggle(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, bool *value);
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 
-bool ClayWidgets_ToggleEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, bool *value, bool disabled) {
+bool ClayWidgets_Toggle(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, bool *value) {
     if (!ctx || !value) {
         return false;
     }
-    disabled = disabled || ctx->disabledDepth > 0;
+    bool disabled = ctx->disabledDepth > 0;
 
-
-    ClayWidgets__ButtonInteraction interaction = ClayWidgets__InteractButton(ctx, id, disabled, id);
+    ClayWidgets__Interaction interaction = ClayWidgets__InteractButton(ctx, id, id);
     bool over = interaction.over;
     bool focused = interaction.focused;
     bool clicked = interaction.clicked;
@@ -38,12 +36,13 @@ bool ClayWidgets_ToggleEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Stri
 
     // Track fills with the accent when on; the knob slides from left (off) to
     // right (on). The Clay color transition eases the track fill; the knob's
-    // horizontal position is a Route B eased scalar (0 = off, 1 = on) driven into
+    // horizontal position is an eased scalar (0 = off, 1 = on) driven into
     // the track's left padding, since a slide isn't a property of one element.
     Clay_Color trackColor = *value ? ctx->theme.accentColor : ctx->theme.surfaceAltColor;
     Clay_Color knobColor = ctx->theme.onAccentColor;
     if (disabled) {
-        trackColor = ClayWidgets__MixColor(trackColor, ctx->theme.surfaceColor, ctx->theme.disabledMix);
+        // The disabled scope has already muted the accent an on-track uses.
+        if (!*value) trackColor = ClayWidgets__MixColor(trackColor, ctx->theme.surfaceColor, ctx->theme.disabledMix);
         knobColor = ClayWidgets__MixColor(knobColor, ctx->theme.surfaceColor, ctx->theme.disabledMix);
     }
     float knobT = ClayWidgets__AnimTo(ctx, id.id, *value ? 1.0f : 0.0f, 18.0f);
@@ -65,7 +64,7 @@ bool ClayWidgets_ToggleEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Stri
     // across frames by contract - Clay's auto ids are derived from the parent
     // id and child position, which happens to be stable here but is
     // documented as unsupported for transitions.
-    Clay_ElementId trackId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsToggleTrack"), id.id);
+    Clay_ElementId trackId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsToggleTrack"), 0);
 
     CLAY(id, {
         .layout = {
@@ -112,20 +111,12 @@ bool ClayWidgets_ToggleEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Stri
         }
 
         if (text.length > 0 && text.chars) {
-            CLAY_TEXT(text, {
-                .textColor = disabled ? ctx->theme.textMutedColor : ctx->theme.textColor,
-                .fontId = ctx->theme.fontBody,
-                .fontSize = ctx->theme.fontSizeBody,
-            });
+            ClayWidgets__Text(ctx, text, ctx->theme.textColor);
         }
     }
 
-    ClayWidgets__Describe(ctx,id,CLAY_WIDGETS_ROLE_CHECKBOX,text,*value,disabled);
+    ClayWidgets__Describe(ctx, id, CLAY_WIDGETS_ROLE_CHECKBOX, text, *value, false);
     return clicked;
-}
-
-bool ClayWidgets_Toggle(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, bool *value) {
-    return ClayWidgets_ToggleEx(ctx, id, text, value, false);
 }
 
 #endif

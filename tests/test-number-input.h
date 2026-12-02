@@ -45,12 +45,12 @@ static void TestControlClickCapture(void) {
     for (int kind = 0; kind < 3; ++kind) {
         ResetUi();
         auto id = CLAY_IDI("ControlCapture", kind);
-        auto target = kind == 2 ? Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsStepperPlus"), id.id) : id;
+        auto target = kind == 2 ? ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsStepperPlus"), 0) : id;
         bool value = false, disabled = false;
         int32_t number = 0;
         auto draw = [&] {
-            if (kind == 0) ClayWidgets_CheckboxEx(&ui, id, CLAY_STRING("Check"), &value, disabled);
-            if (kind == 1) ClayWidgets_ToggleEx(&ui, id, CLAY_STRING("Toggle"), &value, disabled);
+            if (kind == 0) { ClayWidgets_BeginDisabled(&ui, disabled); ClayWidgets_Checkbox(&ui, id, CLAY_STRING("Check"), &value); ClayWidgets_EndDisabled(&ui); };
+            if (kind == 1) { ClayWidgets_BeginDisabled(&ui, disabled); ClayWidgets_Toggle(&ui, id, CLAY_STRING("Toggle"), &value); ClayWidgets_EndDisabled(&ui); };
             if (kind == 2) ClayWidgets_Stepper(&ui, id, &number, {0, 10, 1, disabled});
         };
         Frame(MakeInput(), draw);
@@ -73,10 +73,10 @@ static void TestModalSizingAndDismissal(void) {
     int32_t selectedTab = 0;
     ClayWidgets_ModalOptions options = {false, 400, 220, true, true};
     auto draw = [&] {
-        ClayWidgets_Tab(&ui, CLAY_ID("BehindScrim"), CLAY_STRING("Background"), 1, &selectedTab);
-        if (ClayWidgets_BeginModalEx(&ui, id, CLAY_STRING("Tall content"), &open, options)) {
+        ClayWidgets_Tab(&ui, CLAY_ID("BehindScrim"), CLAY_STRING("Background"), 1, &selectedTab, {});
+        if (ClayWidgets_BeginModal(&ui, id, CLAY_STRING("Tall content"), &open, options)) {
             CLAY_AUTO_ID({ .layout = { .sizing = { .width = CLAY_SIZING_FIXED(100), .height = CLAY_SIZING_FIXED(800) } } }) {}
-            ClayWidgets_EndModal(&ui, id);
+            ClayWidgets_EndModal(&ui);
         }
     };
     Frame(MakeInput(), draw); Frame(MakeInput(), draw);
@@ -109,7 +109,7 @@ static void TestSliderLabelClipping(void) {
         ClayWidgets_BeginScrollPanel(&ui, panel, {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(100), 1, 1, 1});
         CLAY_AUTO_ID({ .layout = { .sizing = { .height = CLAY_SIZING_FIXED(120) } } }) {}
         ClayWidgets_Slider(&ui, CLAY_ID("ClippedSlider"), &value, {0, 100, 1, true});
-        ClayWidgets_EndScrollPanel(&ui, panel);
+        ClayWidgets_EndScrollPanel(&ui);
     };
     Frame(MakeInput(), draw);
     auto commands = Frame(MakeInput(), draw);

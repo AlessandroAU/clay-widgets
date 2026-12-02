@@ -22,7 +22,7 @@ static void DrawGalleryView(ClayWidgets_Context &ui, DemoState &s, DemoIcons &ic
         ClayWidgets_BeginScrollPanel(&ui, CLAY_ID("GalleryLeft"),
             ClayWidgets_ScrollPanelOptions{ leftWidth, leftHeight, 0, 0, ui.theme.spacing.md });
         {
-            ClayWidgets_BeginCard(&ui, CLAY_ID("ButtonsCard"), CLAY_STRING("Buttons"));
+            ClayWidgets_BeginCard(&ui, CLAY_ID("ButtonsCard"), CLAY_STRING("Buttons"), {});
             {
                 MutedLabel(ui, CLAY_STRING("Four variants: default, primary (accent), danger, and disabled."));
                 CLAY(CLAY_ID("GalleryButtonRow"), {
@@ -32,30 +32,27 @@ static void DrawGalleryView(ClayWidgets_Context &ui, DemoState &s, DemoIcons &ic
                         .layoutDirection = compactLayout ? CLAY_TOP_TO_BOTTOM : CLAY_LEFT_TO_RIGHT,
                     },
                 }) {
-                    if (ClayWidgets_Button(&ui, CLAY_ID("GalleryDefault"), CLAY_STRING("Default"))) {
+                    if (ClayWidgets_Button(&ui, CLAY_ID("GalleryDefault"), CLAY_STRING("Default"), {})) {
                         s.galleryClicks++;
                         SetStatus(s, "Default button clicked");
                     }
-                    if (ClayWidgets_ButtonEx(&ui, CLAY_ID("GalleryPrimary"), CLAY_STRING("Primary"),
-                            ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_PRIMARY, false})) {
+                    if (ClayWidgets_Button(&ui, CLAY_ID("GalleryPrimary"), CLAY_STRING("Primary"), ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_PRIMARY, false})) {
                         s.galleryClicks++;
                         SetStatus(s, "Primary button clicked");
                     }
-                    if (ClayWidgets_ButtonEx(&ui, CLAY_ID("GalleryDanger"), CLAY_STRING("Danger"),
-                            ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_DANGER, false})) {
+                    if (ClayWidgets_Button(&ui, CLAY_ID("GalleryDanger"), CLAY_STRING("Danger"), ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_DANGER, false})) {
                         s.galleryClicks++;
                         SetStatus(s, "Danger button clicked");
                     }
-                    ClayWidgets_ButtonEx(&ui, CLAY_ID("GalleryDisabled"), CLAY_STRING("Disabled"),
-                        ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_DEFAULT, true});
+                    ClayWidgets_Button(&ui, CLAY_ID("GalleryDisabled"), CLAY_STRING("Disabled"), ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_DEFAULT, true});
                 }
-                ClayWidgets_Tooltip(&ui, CLAY_ID("GalleryPrimary"), CLAY_STRING("Accent-filled call to action"));
-                ClayWidgets_Tooltip(&ui, CLAY_ID("GalleryDanger"), CLAY_STRING("For destructive actions"));
+                ClayWidgets_Tooltip(&ui, CLAY_ID("GalleryPrimary"), CLAY_STRING("Accent-filled call to action"), CLAY_WIDGETS_TOOLTIP_DELAY);
+                ClayWidgets_Tooltip(&ui, CLAY_ID("GalleryDanger"), CLAY_STRING("For destructive actions"), CLAY_WIDGETS_TOOLTIP_DELAY);
                 MutedLabel(ui, FormatString(s, "Clicked %d time(s)", s.galleryClicks));
             }
-            ClayWidgets_EndCard(&ui, CLAY_ID("ButtonsCard"));
+            ClayWidgets_EndCard(&ui);
 
-            ClayWidgets_BeginCard(&ui, CLAY_ID("TextChoiceCard"), CLAY_STRING("Text & choice"));
+            ClayWidgets_BeginCard(&ui, CLAY_ID("TextChoiceCard"), CLAY_STRING("Text & choice"), {});
             {
                 ClayWidgets_TextInput(&ui, CLAY_ID("GalleryInput"), CLAY_STRING("Text input"),
                     s.galleryText, static_cast<int32_t>(sizeof(s.galleryText)),
@@ -68,9 +65,9 @@ static void DrawGalleryView(ClayWidgets_Context &ui, DemoState &s, DemoIcons &ic
                 ClayWidgets_Label(&ui, CLAY_STRING("List box (click or focus + arrows)"));
                 ClayWidgets_ListBox(&ui, CLAY_ID("GalleryListBox"), kChannelNames, 4, &s.channel);
             }
-            ClayWidgets_EndCard(&ui, CLAY_ID("TextChoiceCard"));
+            ClayWidgets_EndCard(&ui);
 
-            ClayWidgets_BeginCard(&ui, CLAY_ID("RangesCard"), CLAY_STRING("Ranges & numbers"));
+            ClayWidgets_BeginCard(&ui, CLAY_ID("RangesCard"), CLAY_STRING("Ranges & numbers"), {});
             {
                 ClayWidgets_Label(&ui, CLAY_STRING("Slider + progress bar"));
                 ClayWidgets_Slider(&ui, CLAY_ID("GalleryVolume"), &s.volume,
@@ -85,14 +82,14 @@ static void DrawGalleryView(ClayWidgets_Context &ui, DemoState &s, DemoIcons &ic
                 ClayWidgets_Label(&ui, CLAY_STRING("Segmented control"));
                 ClayWidgets_Segmented(&ui, CLAY_ID("GalleryDensity"), kDensityNames, 3, &s.density);
             }
-            ClayWidgets_EndCard(&ui, CLAY_ID("RangesCard"));
+            ClayWidgets_EndCard(&ui);
 
-            ClayWidgets_BeginCard(&ui, CLAY_ID("ColorPickerCard"), CLAY_STRING("Colour picker"));
+            ClayWidgets_BeginCard(&ui, CLAY_ID("ColorPickerCard"), CLAY_STRING("Colour picker"), {});
             ClayWidgets_ColorPicker(&ui, CLAY_ID("GalleryColor"), &s.galleryColor,
                 ClayWidgets_ColorPickerOptions{true, false});
-            ClayWidgets_EndCard(&ui, CLAY_ID("ColorPickerCard"));
+            ClayWidgets_EndCard(&ui);
 
-            ClayWidgets_BeginCard(&ui, CLAY_ID("TabsCard"), CLAY_STRING("Attached tabs"));
+            ClayWidgets_BeginCard(&ui, CLAY_ID("TabsCard"), CLAY_STRING("Attached tabs"), {});
             {
                 CLAY(CLAY_ID("MiniTabPlane"), {
                     .layout = {
@@ -116,7 +113,7 @@ static void DrawGalleryView(ClayWidgets_Context &ui, DemoState &s, DemoIcons &ic
                     }) {
                         for (int32_t i = 0; i < kMiniTabCount; ++i) {
                             Clay_ElementId tabId = Clay_GetElementIdWithIndex(CLAY_STRING("MiniTab"), static_cast<uint32_t>(i));
-                            ClayWidgets_TabEx(&ui, tabId, kMiniTabs[i].label, i, &s.miniTab, CLAY_WIDGETS_TAB_STYLE_ATTACHED);
+                            ClayWidgets_Tab(&ui, tabId, kMiniTabs[i].label, i, &s.miniTab, {CLAY_WIDGETS_TAB_STYLE_ATTACHED});
                         }
                     }
                     CLAY(CLAY_ID("MiniTabBody"), {
@@ -136,29 +133,29 @@ static void DrawGalleryView(ClayWidgets_Context &ui, DemoState &s, DemoIcons &ic
                     }
                 }
             }
-            ClayWidgets_EndCard(&ui, CLAY_ID("TabsCard"));
+            ClayWidgets_EndCard(&ui);
         }
-        ClayWidgets_EndScrollPanel(&ui, CLAY_ID("GalleryLeft"));
+        ClayWidgets_EndScrollPanel(&ui);
 
         ClayWidgets_BeginScrollPanel(&ui, CLAY_ID("GalleryRight"),
             ClayWidgets_ScrollPanelOptions{ rightWidth, CLAY_SIZING_GROW(0), 0, 0, ui.theme.spacing.md });
         {
 
             DrawAdvancedGallery(ui);
-            ClayWidgets_BeginCard(&ui, CLAY_ID("TogglesCard"), CLAY_STRING("Toggles & checks"));
+            ClayWidgets_BeginCard(&ui, CLAY_ID("TogglesCard"), CLAY_STRING("Toggles & checks"), {});
             {
                 ClayWidgets_Checkbox(&ui, CLAY_ID("GalleryAutosave"), CLAY_STRING("Autosave"), &s.autosave);
                 ClayWidgets_Toggle(&ui, CLAY_ID("GalleryAutosaveToggle"), CLAY_STRING("Autosave (same state as above)"), &s.autosave);
-                ClayWidgets_CheckboxEx(&ui, CLAY_ID("GalleryManaged"), CLAY_STRING("Telemetry (managed by policy)"), &s.telemetryLocked, true);
+                { ClayWidgets_BeginDisabled(&ui, true); ClayWidgets_Checkbox(&ui, CLAY_ID("GalleryManaged"), CLAY_STRING("Telemetry (managed by policy)"), &s.telemetryLocked); ClayWidgets_EndDisabled(&ui); };
 
                 ClayWidgets_Label(&ui, CLAY_STRING("Render quality"));
                 ClayWidgets_Radio(&ui, CLAY_ID("GalleryQualityDraft"), CLAY_STRING("Draft"), 1, &s.quality);
                 ClayWidgets_Radio(&ui, CLAY_ID("GalleryQualityBalanced"), CLAY_STRING("Balanced"), 2, &s.quality);
                 ClayWidgets_Radio(&ui, CLAY_ID("GalleryQualityBest"), CLAY_STRING("Best"), 3, &s.quality);
             }
-            ClayWidgets_EndCard(&ui, CLAY_ID("TogglesCard"));
+            ClayWidgets_EndCard(&ui);
 
-            ClayWidgets_BeginCard(&ui, CLAY_ID("DataCard"), CLAY_STRING("Data display"));
+            ClayWidgets_BeginCard(&ui, CLAY_ID("DataCard"), CLAY_STRING("Data display"), {});
             {
                 ClayWidgets_Label(&ui, CLAY_STRING("Tree view"));
                 const ClayWidgets_TreeItem headers[] = {
@@ -211,9 +208,9 @@ static void DrawGalleryView(ClayWidgets_Context &ui, DemoState &s, DemoIcons &ic
                     ClayWidgets_Badge(&ui, CLAY_STRING("Danger"), CLAY_WIDGETS_BADGE_DANGER);
                 }
             }
-            ClayWidgets_EndCard(&ui, CLAY_ID("DataCard"));
+            ClayWidgets_EndCard(&ui);
 
-            ClayWidgets_BeginCard(&ui, CLAY_ID("OverlaysCard"), CLAY_STRING("Overlays"));
+            ClayWidgets_BeginCard(&ui, CLAY_ID("OverlaysCard"), CLAY_STRING("Overlays"), {});
             {
                 MutedLabel(ui, CLAY_STRING("Toasts, modal dialog, context menu and tooltips."));
                 CLAY(CLAY_ID("ToastRow"), {
@@ -223,25 +220,25 @@ static void DrawGalleryView(ClayWidgets_Context &ui, DemoState &s, DemoIcons &ic
                         .layoutDirection = compactLayout ? CLAY_TOP_TO_BOTTOM : CLAY_LEFT_TO_RIGHT,
                     },
                 }) {
-                    if (ClayWidgets_Button(&ui, CLAY_ID("ToastSuccess"), CLAY_STRING("Success toast"))) {
+                    if (ClayWidgets_Button(&ui, CLAY_ID("ToastSuccess"), CLAY_STRING("Success toast"), {})) {
                         Notify(ui, s, CLAY_STRING("Saved successfully"), CLAY_WIDGETS_BADGE_SUCCESS, 2.5f);
                     }
-                    if (ClayWidgets_Button(&ui, CLAY_ID("ToastWarning"), CLAY_STRING("Warning toast"))) {
+                    if (ClayWidgets_Button(&ui, CLAY_ID("ToastWarning"), CLAY_STRING("Warning toast"), {})) {
                         Notify(ui, s, CLAY_STRING("Disk space is low"), CLAY_WIDGETS_BADGE_WARNING, 2.5f);
                     }
-                    if (ClayWidgets_Button(&ui, CLAY_ID("ToastDanger"), CLAY_STRING("Danger toast"))) {
+                    if (ClayWidgets_Button(&ui, CLAY_ID("ToastDanger"), CLAY_STRING("Danger toast"), {})) {
                         Notify(ui, s, CLAY_STRING("Connection lost"), CLAY_WIDGETS_BADGE_DANGER, 2.5f);
                     }
                 }
-                if (ClayWidgets_Button(&ui, CLAY_ID("GalleryOpenModal"), CLAY_STRING("Confirm dialog..."))) {
+                if (ClayWidgets_Button(&ui, CLAY_ID("GalleryOpenModal"), CLAY_STRING("Confirm dialog..."), {})) {
                     RequestDeleteTask(s, s.selectedTask);
                 }
                 CLAY_AUTO_ID({ .layout = { .childGap = ui.theme.spacing.sm } }) {
-                    if (ClayWidgets_Button(&ui, CLAY_ID("GalleryFixedPopup"), CLAY_STRING("Fixed popup..."))) {
+                    if (ClayWidgets_Button(&ui, CLAY_ID("GalleryFixedPopup"), CLAY_STRING("Fixed popup..."), {})) {
                         s.showGalleryModal = true;
                         s.galleryModalDraggable = false;
                     }
-                    if (ClayWidgets_Button(&ui, CLAY_ID("GalleryDraggablePopup"), CLAY_STRING("Draggable popup..."))) {
+                    if (ClayWidgets_Button(&ui, CLAY_ID("GalleryDraggablePopup"), CLAY_STRING("Draggable popup..."), {})) {
                         s.showGalleryModal = true;
                         s.galleryModalDraggable = true;
                     }
@@ -266,9 +263,9 @@ static void DrawGalleryView(ClayWidgets_Context &ui, DemoState &s, DemoIcons &ic
                     ClayWidgets_OpenContextMenu(&ui, CLAY_ID("GalleryMenu"), ui.input.mouseX, ui.input.mouseY);
                 }
             }
-            ClayWidgets_EndCard(&ui, CLAY_ID("OverlaysCard"));
+            ClayWidgets_EndCard(&ui);
         }
-        ClayWidgets_EndScrollPanel(&ui, CLAY_ID("GalleryRight"));
+        ClayWidgets_EndScrollPanel(&ui);
     }
 }
 

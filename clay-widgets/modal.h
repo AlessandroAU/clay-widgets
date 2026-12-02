@@ -8,13 +8,13 @@
 // A modal dialog: a full-screen dimming scrim that captures input plus a
 // centered, titled panel drawn on top. The caller owns an `open` bool. Usage:
 //
-//   if (ClayWidgets_BeginModal(&ui, CLAY_ID("Confirm"), CLAY_STRING("Delete?"), &showDialog)) {
+//   if (ClayWidgets_BeginModal(&ui, CLAY_ID("Confirm"), CLAY_STRING("Delete?"), &showDialog, {})) {
 //       ClayWidgets_Label(&ui, CLAY_STRING("This cannot be undone."));
-//       if (ClayWidgets_Button(&ui, CLAY_ID("ConfirmOk"), CLAY_STRING("Delete"))) {
+//       if (ClayWidgets_Button(&ui, CLAY_ID("ConfirmOk"), CLAY_STRING("Delete"), {})) {
 //           doDelete();
 //           showDialog = false;
 //       }
-//       ClayWidgets_EndModal(&ui, CLAY_ID("Confirm"));
+//       ClayWidgets_EndModal(&ui);
 //   }
 //
 // Everything declared between Begin and End becomes the dialog body. BeginModal
@@ -26,7 +26,7 @@
 // order and give up focus, so Tab cycles the dialog's own controls and Enter
 // can't activate anything behind the scrim (which already captures the
 // pointer).
-bool ClayWidgets_BeginModal(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, bool *open);
+// Zero-initialize for the default dialog: 440px wide, centered, dismissible.
 typedef struct ClayWidgets_ModalOptions {
     bool draggable; // Drag the title bar; each opening starts centered.
     float width;    // Zero uses 440px; clamped to the viewport.
@@ -34,27 +34,23 @@ typedef struct ClayWidgets_ModalOptions {
     bool noEscapeClose;
     bool noOutsideClose;
 } ClayWidgets_ModalOptions;
-bool ClayWidgets_BeginModalEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, bool *open, ClayWidgets_ModalOptions options);
-void ClayWidgets_EndModal(ClayWidgets_Context *ctx, Clay_ElementId id);
+bool ClayWidgets_BeginModal(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, bool *open, ClayWidgets_ModalOptions options);
+void ClayWidgets_EndModal(ClayWidgets_Context *ctx);
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 
 static Clay_ElementId ClayWidgets__ModalScrimId(Clay_ElementId id) {
-    return Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsModalScrim"), id.id);
+    return ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsModalScrim"), 0);
 }
 static Clay_ElementId ClayWidgets__ModalDialogId(Clay_ElementId id) {
-    return Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsModalDialog"), id.id);
-}
-
-bool ClayWidgets_BeginModal(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, bool *open) {
-    return ClayWidgets_BeginModalEx(ctx,id,title,open,CLAY__INIT(ClayWidgets_ModalOptions) {0});
+    return ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsModalDialog"), 0);
 }
 
 typedef struct ClayWidgets__ModalDragState {
     Clay_Vector2 offset, startOffset, startPointer;
 } ClayWidgets__ModalDragState;
 
-bool ClayWidgets_BeginModalEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, bool *open, ClayWidgets_ModalOptions options) {
+bool ClayWidgets_BeginModal(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, bool *open, ClayWidgets_ModalOptions options) {
     if (!ctx || !open || !*open) {
         return false;
     }
@@ -62,14 +58,15 @@ bool ClayWidgets_BeginModalEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_
 
     Clay_ElementId scrimId = ClayWidgets__ModalScrimId(id);
     Clay_ElementId dialogId = ClayWidgets__ModalDialogId(id);
-    Clay_ElementId closeId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsModalClose"), id.id);
-    Clay_ElementId titleId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsModalTitle"), id.id);
+    Clay_ElementId closeId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsModalClose"), 0);
+    Clay_ElementId titleId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsModalTitle"), 0);
 
     // Dismissal from the previous frame's geometry: Escape, or a press on the
     // scrim that is not inside the dialog. Detected before any element opens so
     // the modal vanishes on the same frame it is dismissed.
-    bool topmost = !ctx->focusTrapPrevId || ctx->focusTrapPrevId == dialogId.id;
-    bool dismiss = topmost && !options.noEscapeClose && ctx->input.keyEscape && !ctx->openComboId && !ctx->openMenuId && !ctx->openContextMenuId;
+    bool topmost = !ctx->focusTrapId || ctx->focusTrapId == dialogId.id;
+    // An open popup takes Escape first.
+    bool dismiss = topmost && !options.noEscapeClose && ctx->input.keyEscape && !ctx->openPopupId;
     if (topmost && !options.noOutsideClose && ctx->input.pointerPressed && Clay_PointerOver(scrimId) && !Clay_PointerOver(dialogId)) {
         dismiss = true;
         ctx->suppressPointerRelease = ctx->input.pointerDown && !ctx->input.pointerReleased;
@@ -89,8 +86,8 @@ bool ClayWidgets_BeginModalEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_
     float maxHeight = options.maxHeight > 0 ? fminf(options.maxHeight, availableHeight) : availableHeight;
 
     // Trap keyboard focus inside the dialog while it is open: widgets outside
-    // (registered while insideFocusTrap is false) drop out of the Tab order
-    // starting next frame. See the focus trap fields on the context.
+    // it drop out of the Tab order. A dialog that just opened takes the trap
+    // at once; otherwise BeginFrame derives it from last frame's modal stack.
     if (ctx->modalCount >= 16 || !ClayWidgets__PushOverlay(ctx, 1000)) return false;
     int32_t modalIndex = ctx->modalCount++;
     bool newlyOpened = modalIndex >= ctx->modalCountPrev || ctx->modalIds[modalIndex] != dialogId.id;
@@ -99,14 +96,12 @@ bool ClayWidgets_BeginModalEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_
         ctx->focusCount = 0;
         ctx->focusedId = 0;
         ctx->focusFirst = true;
-        ctx->focusTrapPrevId = dialogId.id;
+        ctx->focusTrapId = dialogId.id;
         ctx->input.keyEnter = ctx->input.keySpace = false; // opening event must not activate the initial control
     }
     ctx->modalIds[modalIndex] = dialogId.id;
     ctx->modalParents[ctx->overlayDepth - 1] = ctx->currentModalId;
     ctx->currentModalId = dialogId.id;
-    ctx->focusTrapId = dialogId.id;
-    ctx->insideFocusTrap = true;
 
     Clay_Vector2 offset = {0};
     ClayWidgets__ModalDragState *drag = options.draggable
@@ -217,7 +212,7 @@ bool ClayWidgets_BeginModalEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_
             false,
             { CLAY_SIZING_FIXED(closeSize), CLAY_SIZING_FIXED(closeSize) },
         };
-        if (ClayWidgets_ButtonEx(ctx, closeId, CLAY_STRING("X"), closeOptions)) {
+        if (ClayWidgets_Button(ctx, closeId, CLAY_STRING("X"), closeOptions)) {
             *open = false;
         }
     }
@@ -231,9 +226,7 @@ bool ClayWidgets_BeginModalEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_
     // Body: carries the content inset, so the title bar above it can run the
     // full width of the dialog. Closed by EndModal.
     Clay_ElementId bodyId = ClayWidgets__ChildId(dialogId, CLAY_STRING("ClayWidgetsModalBody"), 0);
-    if (ctx->scrollPanelDepth < CLAY_WIDGETS_MAX_SCROLL_NESTING)
-        ctx->scrollPanelStack[ctx->scrollPanelDepth] = bodyId.id;
-    ctx->scrollPanelDepth++;
+    ClayWidgets__PushScrollPanel(ctx, bodyId);
     uint16_t bodyInset = beveled ? ctx->theme.spacing.md : 0;
     ClayWidgets__BeginScrollElement(bodyId,
         CLAY__INIT(Clay_ElementDeclaration) {
@@ -250,14 +243,17 @@ bool ClayWidgets_BeginModalEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_
     return true;
 }
 
-void ClayWidgets_EndModal(ClayWidgets_Context *ctx, Clay_ElementId id) {
-    if (!ctx) {
+void ClayWidgets_EndModal(ClayWidgets_Context *ctx) {
+    if (!ctx || !ctx->currentModalId || ctx->overlayDepth <= 0) {
         return;
     }
-    ClayWidgets_ScrollBar(ctx, ClayWidgets__ChildId(ClayWidgets__ModalDialogId(id), CLAY_STRING("ClayWidgetsModalBody"), 0));
-    if (ctx->scrollPanelDepth > 0) ctx->scrollPanelDepth--;
+    // The innermost open modal is the one being closed; its body is the scroll
+    // container BeginModal pushed.
+    Clay_ElementId dialogId = CLAY__INIT(Clay_ElementId) CLAY__DEFAULT_STRUCT;
+    dialogId.id = ctx->currentModalId;
+    ClayWidgets_ScrollBar(ctx, ClayWidgets__ChildId(dialogId, CLAY_STRING("ClayWidgetsModalBody"), 0));
+    ClayWidgets__PopScrollPanel(ctx);
     ctx->currentModalId = ctx->modalParents[ctx->overlayDepth - 1];
-    ctx->insideFocusTrap = ctx->currentModalId != 0;
     ClayWidgets__PopOverlay(ctx);
     ClayWidgets__EndElement(); // dialog body
     ClayWidgets__EndElement(); // dialog panel

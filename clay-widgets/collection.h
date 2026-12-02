@@ -20,7 +20,7 @@ typedef void (*ClayWidgets_DrawTableCellFunction)(ClayWidgets_Context *ctx, Clay
     int32_t record, int32_t column, void *userData);
 typedef int (*ClayWidgets_TableCompareFunction)(int32_t rowA, int32_t rowB, int32_t column, void *userData);
 typedef struct ClayWidgets_TableState {
-    float widths[12]; // zero = initialize from column sizing; grow columns share spare space
+    float widths[CLAY_WIDGETS_MAX_TABLE_COLUMNS]; // zero = initialize from column sizing; grow columns share spare space
     int32_t sortColumn;
     bool descending;
     bool sortChanged, selectionChanged, widthChanged; // reset each call
@@ -34,13 +34,10 @@ typedef struct ClayWidgets_TableOptions { float height, rowHeight, minColumnWidt
 // order is a caller-owned permutation of [0,rowCount); selection is indexed by
 // original record, so sorting preserves selection. Both arrays have rowCount entries.
 // Initialize order[i]=i and state={}; callbacks never mutate order during layout.
+// drawCells is null for an all-text table; otherwise it has columnCount
+// entries, and a null entry uses the text callback for that column. Each custom
+// cell receives a stable child ID and owns clicks within its bounds.
 bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
-    const ClayWidgets_TableColumn *columns, int32_t columnCount, int32_t rowCount,
-    ClayWidgets_TableCellFunction cell, ClayWidgets_TableCompareFunction compare, void *userData,
-    int32_t *order, bool *selection, ClayWidgets_TableState *state, ClayWidgets_TableOptions options);
-// drawCells has columnCount entries. A null entry uses the text callback.
-// Each custom cell receives a stable child ID and owns clicks within its bounds.
-bool ClayWidgets_DataTableEx(ClayWidgets_Context *ctx, Clay_ElementId id,
     const ClayWidgets_TableColumn *columns, int32_t columnCount, int32_t rowCount,
     ClayWidgets_TableCellFunction cell, ClayWidgets_TableCompareFunction compare, void *userData,
     int32_t *order, bool *selection, ClayWidgets_TableState *state, ClayWidgets_TableOptions options,
@@ -60,7 +57,7 @@ static ClayWidgets__VisibleRows ClayWidgets__BeginVirtualRows(ClayWidgets_Contex
     int32_t count, float height, float rowHeight, int32_t reveal) {
     height = height > 0 ? height : 240;
     rowHeight = rowHeight > 0 ? rowHeight : ClayWidgets__FieldHeight(ctx);
-    if (count * rowHeight <= height) ClayWidgets__RegisterWheelFallthrough(ctx,id,Clay_PointerOver(id));
+    if (count * rowHeight <= height) ClayWidgets__RegisterWheelFallthrough(ctx,id);
     Clay_ScrollContainerData scroll = Clay_GetScrollContainerData(id);
     float y = scroll.found && scroll.scrollPosition ? scroll.scrollPosition->y : 0;
     if (reveal >= 0 && reveal < count) {
@@ -97,35 +94,29 @@ static void ClayWidgets__EndVirtualRows(ClayWidgets_Context *ctx, Clay_ElementId
 bool ClayWidgets_VirtualList(ClayWidgets_Context *ctx, Clay_ElementId id, int32_t count,
     ClayWidgets_ItemTextFunction text, void *data, int32_t *selected, ClayWidgets_VirtualListOptions options) {
     if (!ctx || !text || !selected || count < 0) return false;
-    bool disabled = options.disabled || ctx->disabledDepth > 0;
-    bool focused = !disabled && ClayWidgets__RegisterFocusable(ctx, id, Clay_PointerOver(id));
+    ClayWidgets_BeginDisabled(ctx, options.disabled);
+    bool focused = ClayWidgets__RegisterFocusable(ctx, id, ClayWidgets__Hovered(ctx, id));
     int32_t before = *selected;
     *selected = ClayWidgets__MaxI32(-1,ClayWidgets__MinI32(*selected,count-1));
-    if (focused && count) {
-        if (ctx->input.keyHome) *selected = 0;
-        if (ctx->input.keyEnd) *selected = count - 1;
-        if (ctx->input.keyDown) *selected = *selected < 0 ? 0 : ClayWidgets__MinI32(count - 1, *selected + 1);
-        if (ctx->input.keyUp) *selected = ClayWidgets__MaxI32(0, *selected - 1);
-        if (ClayWidgets__TypeAhead(ctx, id.id)) for (int32_t i = 0; i < count; ++i) {
-            if (ClayWidgets__PrefixMatches(text(i, data), ctx->typeAhead, ctx->typeAheadLength)) { *selected = i; break; }
-        }
-    }
+    if (focused) ClayWidgets__NavigateIndex(ctx, id.id, count, selected, 0, text, data);
     ClayWidgets__VisibleRows rows = ClayWidgets__BeginVirtualRows(ctx, id, count, options.height, options.rowHeight,
         *selected != before ? *selected : -1);
     for (int32_t i = rows.first; i < rows.end; ++i) {
         Clay_ElementId row = ClayWidgets__ChildId(id, CLAY_STRING("VirtualRow"), i);
-        bool over = !disabled && Clay_PointerOver(row);
-        if (ClayWidgets__ConsumeClick(ctx, over)) *selected = i;
-        if (over) ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
+        ClayWidgets__Interaction interaction = ClayWidgets__InteractRow(ctx, row);
+        if (interaction.clicked) *selected = i;
+        ClayWidgets__RowColors colors = ClayWidgets__RowColorsFor(ctx, *selected == i, interaction.over);
+        // The list has no frame of its own; resting rows are its field surface.
+        if (*selected != i && !interaction.over) colors.background = ctx->theme.fieldColor;
         CLAY(row, { .layout = { .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIXED(rows.rowHeight) },
                 .padding = { .left = ctx->theme.spacing.sm }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
-            .backgroundColor = *selected == i ? ctx->theme.accentMutedColor : over ? ctx->theme.selectionColor : ctx->theme.fieldColor,
-        }) { CLAY_TEXT(text(i, data), { .textColor = disabled ? ctx->theme.textMutedColor : ctx->theme.textColor,
-            .fontId = ctx->theme.fontBody, .fontSize = ctx->theme.fontSizeBody, .wrapMode = CLAY_TEXT_WRAP_NONE }); }
+            .backgroundColor = colors.background,
+            .transition = ClayWidgets__ColorTransition(ctx),
+        }) { ClayWidgets__TextLine(ctx, text(i, data), colors.text); }
     }
     ClayWidgets__EndVirtualRows(ctx, id, count, rows, false);
-    ClayWidgets_SemanticNode node = {0}; node.id = id; node.role = CLAY_WIDGETS_ROLE_LIST; node.disabled = disabled;
-    ClayWidgets_Semantic(ctx, node);
+    ClayWidgets__Describe(ctx, id, CLAY_WIDGETS_ROLE_LIST, CLAY_STRING(""), false, false);
+    ClayWidgets_EndDisabled(ctx);
     return before != *selected;
 }
 
@@ -153,7 +144,7 @@ bool ClayWidgets_SearchableCombo(ClayWidgets_Context *ctx, Clay_ElementId id, Cl
         changed = ClayWidgets_Combo(ctx, id, CLAY_STRING(""), filtered, matches, &picked);
         if (changed && picked >= 0) *selected = map[picked];
     } else {
-        if (ctx->openComboId == id.id) ctx->openComboId = 0;
+        if (ClayWidgets__PopupIsOpen(ctx, id)) ClayWidgets__ClosePopup(ctx, false);
         ClayWidgets_Label(ctx, CLAY_STRING("No matches"));
     }
     // Clay retains the strings' chars, not this temporary array of descriptors.
@@ -201,31 +192,22 @@ static void ClayWidgets__TableSelect(ClayWidgets_Context *ctx, int32_t row, int3
 bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
     const ClayWidgets_TableColumn *columns, int32_t columnCount, int32_t rowCount,
     ClayWidgets_TableCellFunction cell, ClayWidgets_TableCompareFunction compare, void *data,
-    int32_t *order, bool *selection, ClayWidgets_TableState *state, ClayWidgets_TableOptions options) {
-    return ClayWidgets_DataTableEx(ctx, id, columns, columnCount, rowCount, cell, compare, data,
-        order, selection, state, options, NULL);
-}
-
-bool ClayWidgets_DataTableEx(ClayWidgets_Context *ctx, Clay_ElementId id,
-    const ClayWidgets_TableColumn *columns, int32_t columnCount, int32_t rowCount,
-    ClayWidgets_TableCellFunction cell, ClayWidgets_TableCompareFunction compare, void *data,
     int32_t *order, bool *selection, ClayWidgets_TableState *state, ClayWidgets_TableOptions options,
     const ClayWidgets_DrawTableCellFunction *drawCells) {
-    if (!ctx || !columns || columnCount <= 0 || columnCount > 12 || rowCount < 0 || !state || (rowCount && !order)) return false;
+    if (!ctx || !columns || columnCount <= 0 || columnCount > CLAY_WIDGETS_MAX_TABLE_COLUMNS || rowCount < 0 || !state || (rowCount && !order)) return false;
     if (!cell) {
         for (int32_t col = 0; col < columnCount; ++col) if (!drawCells || !drawCells[col]) return false;
     }
     state->sortChanged = state->selectionChanged = state->widthChanged = false;
-    bool disabled = options.disabled || ctx->disabledDepth > 0;
-    bool focused = !disabled && ClayWidgets__RegisterFocusable(ctx, id, Clay_PointerOver(id));
+    ClayWidgets_BeginDisabled(ctx, options.disabled);
+    bool disabled = ctx->disabledDepth > 0;
+    bool focused = ClayWidgets__RegisterFocusable(ctx, id, ClayWidgets__Hovered(ctx, id));
     int32_t reveal = -1;
     if (focused && rowCount) {
         int32_t row = state->focusedRow;
-        if (ctx->input.keyHome) row = 0;
-        if (ctx->input.keyEnd) row = rowCount - 1;
-        if (ctx->input.keyDown) row = ClayWidgets__MinI32(rowCount-1,row+1);
-        if (ctx->input.keyUp) row = ClayWidgets__MaxI32(0,row-1);
-        if (row != state->focusedRow) { ClayWidgets__TableSelect(ctx,row,rowCount,order,selection,state); reveal = row; }
+        if (ClayWidgets__NavigateIndex(ctx, id.id, rowCount, &row, 0, NULL, NULL)) {
+            ClayWidgets__TableSelect(ctx,row,rowCount,order,selection,state); reveal = row;
+        }
         if (ctx->input.keySelectAll && selection) { for (int32_t i=0;i<rowCount;++i) selection[i]=true; state->selectionChanged=true; }
     }
     float minWidth = options.minColumnWidth > 0 ? options.minColumnWidth : 40;
@@ -239,7 +221,7 @@ bool ClayWidgets_DataTableEx(ClayWidgets_Context *ctx, Clay_ElementId id,
     // so scrolling rows cannot paint over its corners.
     // The frame inset has to clear the 3D edge on a beveled theme, or the
     // header row would paint over its inner band.
-    const uint16_t frameInset = (uint16_t)fmaxf(ClayWidgets__IsBeveled(ctx) ? 2.0f : 1.0f, ceilf(radius * 0.3f));
+    const uint16_t frameInset = (uint16_t)fmaxf((float)ClayWidgets__EdgeInset(ctx), ceilf(radius * 0.3f));
     const float headerHeight = (float)ctx->theme.fontSizeBody + 2 * ctx->theme.spacing.sm;
     Clay_ElementData tableBox = Clay_GetElementData(id);
     float fixedWidth = 0;
@@ -305,7 +287,7 @@ bool ClayWidgets_DataTableEx(ClayWidgets_Context *ctx, Clay_ElementId id,
                 ClayWidgets__SortRows(order,rowCount,state,compare,data);
                 state->anchor=state->focusedRow=0;
             }
-            ClayWidgets__RegisterWheelFallthrough(ctx,header,Clay_PointerOver(header));
+            ClayWidgets__RegisterWheelFallthrough(ctx,header);
             CLAY(header, {
                 .layout = {
                     .sizing = { .width = CLAY_SIZING_FIXED(state->widths[i]), .height = CLAY_SIZING_GROW(0) },
@@ -318,8 +300,7 @@ bool ClayWidgets_DataTableEx(ClayWidgets_Context *ctx, Clay_ElementId id,
                 .border = ClayWidgets__EdgeBorder(ctx, headerFocused ? ctx->theme.focusRingColor : ctx->theme.borderColor,
                     CLAY__INIT(Clay_BorderWidth) { 0, 1, 0, (uint16_t)(headerFocused ? 2 : 0), 0 }),
             }) {
-                CLAY_TEXT(columns[i].title, { .textColor = disabled ? ctx->theme.textMutedColor : ctx->theme.textColor,
-                    .fontId = ctx->theme.fontBody, .fontSize = ctx->theme.fontSizeBody, .wrapMode = CLAY_TEXT_WRAP_NONE });
+                ClayWidgets__TextLine(ctx, columns[i].title, disabled ? ctx->theme.textMutedColor : ctx->theme.textColor);
                 if (state->sorted && state->sortColumn == i) {
                     CLAY_TEXT(state->descending ? CLAY_STRING("v") : CLAY_STRING("^"), {
                         .textColor = ctx->theme.textMutedColor, .fontId = ctx->theme.fontBody,
@@ -340,10 +321,7 @@ bool ClayWidgets_DataTableEx(ClayWidgets_Context *ctx, Clay_ElementId id,
     }
     ClayWidgets__VisibleRows rows = ClayWidgets__BeginVirtualRows(ctx,body,rowCount,options.height,options.rowHeight,reveal);
     bool bodyScrolls = rowCount * rows.rowHeight > (options.height > 0 ? options.height : 240);
-    if (bodyScrolls) {
-        if (ctx->scrollPanelDepth < CLAY_WIDGETS_MAX_SCROLL_NESTING) ctx->scrollPanelStack[ctx->scrollPanelDepth] = body.id;
-        ctx->scrollPanelDepth++;
-    }
+    if (bodyScrolls) ClayWidgets__PushScrollPanel(ctx, body);
     for (int32_t v=rows.first;v<rows.end;++v) {
         int32_t record=order[v];
         if (record<0 || record>=rowCount) continue;
@@ -366,24 +344,21 @@ bool ClayWidgets_DataTableEx(ClayWidgets_Context *ctx, Clay_ElementId id,
             .cornerRadius = rowRadius }) {
             for (int32_t col=0;col<columnCount;++col) {
                 Clay_ElementId cellId = ClayWidgets__ChildId(row,CLAY_STRING("DataCell"),col);
-                ClayWidgets__RegisterWheelFallthrough(ctx,cellId,Clay_PointerOver(cellId));
+                ClayWidgets__RegisterWheelFallthrough(ctx,cellId);
                 CLAY(cellId, { .layout = { .sizing = { .width = CLAY_SIZING_FIXED(state->widths[col]), .height = CLAY_SIZING_GROW(0) },
                     .padding = { .left = ctx->theme.spacing.sm, .right = ctx->theme.spacing.sm }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
                     .clip = { .horizontal = true },
                     .border = { .color = ctx->theme.borderColor, .width = { .right = 1 } } }) {
                     if (drawCells && drawCells[col]) {
-                        bool pushDisabled = options.disabled && !ctx->disabledDepth && ClayWidgets_BeginDisabled(ctx);
                         drawCells[col](ctx, ClayWidgets__ChildId(cellId, CLAY_STRING("Content"), 0), record, col, data);
-                        if (pushDisabled) ClayWidgets_EndDisabled(ctx);
                     } else {
-                        CLAY_TEXT(cell(record,col,data), { .textColor = disabled ? ctx->theme.textMutedColor : ctx->theme.textColor,
-                            .fontId = ctx->theme.fontBody, .fontSize = ctx->theme.fontSizeBody, .wrapMode = CLAY_TEXT_WRAP_NONE });
+                        ClayWidgets__TextLine(ctx, cell(record,col,data), disabled ? ctx->theme.textMutedColor : ctx->theme.textColor);
                     }
                 }
             }
         }
     }
-    if (bodyScrolls) ctx->scrollPanelDepth--;
+    if (bodyScrolls) ClayWidgets__PopScrollPanel(ctx);
     ClayWidgets__EndVirtualRows(ctx,body,rowCount,rows,true);
     // A fixed gutter forms the table's final column, including an empty header
     // cell. It remains visible even when there are too few rows to scroll.
@@ -403,6 +378,7 @@ bool ClayWidgets_DataTableEx(ClayWidgets_Context *ctx, Clay_ElementId id,
             .border = ClayWidgets__EdgeBorder(ctx, ctx->theme.borderColor, CLAY__INIT(Clay_BorderWidth) { 0, 0, 0, 1, 0 }) }) {}
     }
     ClayWidgets__EndElement();
+    ClayWidgets_EndDisabled(ctx);
     return state->sortChanged || state->selectionChanged || state->widthChanged;
 }
 #endif

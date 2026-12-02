@@ -63,11 +63,10 @@ closes it and returns the render commands - do not call `Clay_BeginLayout` /
 
 ```c
 void ClayWidgets_Init(ClayWidgets_Context *ctx, ClayWidgets_Theme theme);
-void ClayWidgets_SetMeasureTextFunction(ClayWidgets_Context *ctx, ClayWidgets_MeasureTextFunction fn, void *userData);
-void ClayWidgets_SetClipboardFunctions(ClayWidgets_Context *ctx, ClayWidgets_GetClipboardTextFunction get,
-                                       ClayWidgets_SetClipboardTextFunction set, void *userData);
-void ClayWidgets_SetClipboardWriteFunction(ClayWidgets_Context *ctx, ClayWidgets_TrySetClipboardTextFunction fn);
-void ClayWidgets_SetErrorHandler(ClayWidgets_Context *ctx, ClayWidgets_ErrorHandlerFunction fn, void *userData);
+void ClayWidgets_SetMeasureTextFunction(ClayWidgets_Context *ctx, ClayWidgets_MeasureTextFunction measureText, void *userData);
+void ClayWidgets_SetClipboardFunctions(ClayWidgets_Context *ctx, ClayWidgets_GetClipboardTextFunction getText,
+                                       ClayWidgets_SetClipboardTextFunction setText, void *userData);
+void ClayWidgets_SetErrorHandler(ClayWidgets_Context *ctx, ClayWidgets_ErrorHandlerFunction handler, void *userData);
 void ClayWidgets_BeginFrame(ClayWidgets_Context *ctx, ClayWidgets_Input input,
                             Clay_Dimensions layoutSize, bool enableDragScroll);
 Clay_RenderCommandArray ClayWidgets_EndFrame(ClayWidgets_Context *ctx);
@@ -80,10 +79,11 @@ void *ClayWidgets_GetState(ClayWidgets_Context *ctx, uint32_t id, int32_t size);
 after `EndFrame` and apply it with the platform cursor API. It resets to
 `DEFAULT` each `BeginFrame`.
 
-Without clipboard functions the copy/cut/paste keys are ignored. A void `set`
-is assumed to succeed; an adapter that can detect failures installs
-`ClayWidgets_SetClipboardWriteFunction` as well, whose bool setter takes
-precedence and shares the clipboard user data.
+Without clipboard functions the copy/cut/paste keys are ignored. `getText`
+returns a NUL-terminated UTF-8 string or NULL. `setText` receives one and
+returns whether the platform accepted it: return false when the write failed,
+so that a cut keeps its selection and the editor reports `clipboardFailed`
+(see [Editors](#editors)). Both callbacks share the clipboard user data.
 
 `ClayWidgets_GetState` is the retained-state building block for custom widgets:
 `size` bytes of POD storage keyed by element id, zeroed on first use and kept
@@ -100,8 +100,11 @@ aborts in debug builds and does nothing under `NDEBUG`.
 - **Return values.** Widgets that edit a value take it as a pointer and return
   true on the frame they changed it (checkbox, toggle, radio, tab, segmented,
   slider, stepper, combo, listbox, text input, text area). Activation widgets
-  (button, menu item) return true when activated. Begin/End pairs return whether
-  their body should be emitted. Display-only widgets return void.
+  (button, menu item) return true when activated. Begin/End pairs that return
+  bool (modal, menu, context menu, collapsible, table, split, resizable panel)
+  report whether their body should be emitted - call End only then. Cards,
+  scroll panels and disabled scopes always open, so always call their End.
+  Display-only widgets return void.
 - **Ids** must be stable across frames; interaction state is keyed by them.
 - **Strings are borrowed.** Text passed in, and text returned from callbacks,
   must stay valid until rendering finishes - Clay retains text by pointer.
@@ -111,11 +114,18 @@ aborts in debug builds and does nothing under `NDEBUG`.
 - **Disabled scopes** nest:
 
   ```cpp
-  if (ClayWidgets_BeginDisabled(&ui)) { /* ... */ ClayWidgets_EndDisabled(&ui); }
+  ClayWidgets_BeginDisabled(&ui, locked);
+  /* ... */
+  ClayWidgets_EndDisabled(&ui);
   ```
 
-  Everything inside is inert and muted, including widgets that have no
-  individual `disabled` option. Pair every successful Begin with End.
+  While the flag is true everything inside is inert and muted and shows no
+  hover styling, including widgets that have no individual `disabled` option
+  (checkbox, toggle, radio, tab, menu items). This is the one disabling
+  mechanism: a widget's own `disabled` option opens the same scope around
+  itself. Nesting is unlimited, a scope inside a disabled one stays disabled
+  whatever it passes, and nested scopes do not mute the colors a second time.
+  Always pair Begin with End, also when the flag is false.
 
 ## Input
 
@@ -128,8 +138,9 @@ aborts in debug builds and does nothing under `NDEBUG`.
 | Text | `textUtf8`, `textUtf8Length` (UTF-8 bytes typed this frame) |
 | Editing keys | `keyBackspace`, `keyDelete`, `keyHome`, `keyEnd`, `keyLeft`, `keyRight`, `keyUp`, `keyDown`, `keyEnter`, `keyEscape`, `keySpace` |
 | Commands | `keyTab`, `keySelectAll`, `keyCopy`, `keyCut`, `keyPaste`, `keyUndo`, `keyRedo` |
-| Modifiers | `shiftDown`, `controlDown` (Command on macOS) |
+| Modifiers | `shiftDown`, `controlDown` (Command on macOS), `altDown` |
 | IME | `compositionUtf8`, `compositionLength`, `compositionCursor` |
+| Shortcuts | `shortcutKey` (a fresh key press in the host's key codes; zero = none) |
 
 Editing and navigation keys should honor OS key repeat so held keys keep acting.
 `keyTab` with `shiftDown` traverses focus backwards; `controlDown` drives word
@@ -146,7 +157,8 @@ and danger buttons alike, `onAccentColor` for glyphs drawn on those fills,
 `scrimColor`, `disabledMix` (how far disabled fills flatten toward the surface),
 `fieldColor` (the background of anything typed or picked into - text fields, list
 boxes, table bodies), `selectionColor`/`onSelectionColor` (the highlight bar
-behind a hovered menu item, dropdown item or list row, and its text), the
+behind a hovered or keyboard-highlighted menu item, dropdown item or list row,
+and its text), the
 `radiusSm`/`radiusMd` corner radii, font ids (`fontBody`, `fontHeading`,
 `fontMono`), font sizes (`fontSizeBody`, `fontSizeHeading`, `fontSizeSmall`) and
 a `spacing` scale (`xs`, `sm`, `md`, `lg`).
@@ -208,8 +220,7 @@ void ClayWidgets_Separator(ClayWidgets_Context *ctx);
 void ClayWidgets_Badge(ClayWidgets_Context *ctx, Clay_String text, ClayWidgets_BadgeVariant variant);
 void ClayWidgets_BadgeColor(ClayWidgets_Context *ctx, Clay_String text, Clay_Color background, Clay_Color textColor);
 void ClayWidgets_ProgressBar(ClayWidgets_Context *ctx, Clay_ElementId id, float progress01, Clay_String label);
-void ClayWidgets_Image(ClayWidgets_Context *ctx, Clay_ElementId id, void *imageData, float width, float height);
-void ClayWidgets_ImageEx(ClayWidgets_Context *ctx, Clay_ElementId id, void *imageData, float width, float height, Clay_Color tint);
+void ClayWidgets_Image(ClayWidgets_Context *ctx, Clay_ElementId id, void *imageData, float width, float height, Clay_Color tint);
 void ClayWidgets_Icon(ClayWidgets_Context *ctx, Clay_ElementId id, void *imageData, float size, Clay_Color tint);
 ```
 
@@ -217,8 +228,10 @@ Badge variants are `NEUTRAL`, `ACCENT`, `SUCCESS`, `WARNING`, `DANGER`.
 
 `imageData` is an opaque handle passed straight through to the renderer's IMAGE
 command (a `Texture2D*` in the raylib backend); the widget layer never
-dereferences it. `Icon` draws it square and tinted, so one white glyph texture
-recolors per theme. The tint travels in the element's `userData` as a packed
+dereferences it. `Image` draws it at `width` x `height`, tinted by `tint`; a
+zero tint (`{0, 0, 0, 0}`) draws it as-is. `Icon` is the square shorthand, so
+one white glyph texture recolors per theme. The tint travels in the element's
+`userData` as a packed
 `0xRRGGBBAA` (0 = untinted) rather than `backgroundColor`, because this Clay
 build emits an extra rectangle for any non-zero background alpha. Use
 `ClayWidgets_PackTint` / `ClayWidgets_UnpackTint` so widgets and renderer agree;
@@ -227,15 +240,11 @@ renderers that ignore `userData` simply draw untinted.
 ## Buttons and choices
 
 ```c
-bool ClayWidgets_Button(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text);
-bool ClayWidgets_ButtonEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, ClayWidgets_ButtonOptions options);
+bool ClayWidgets_Button(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, ClayWidgets_ButtonOptions options);
 bool ClayWidgets_Checkbox(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, bool *value);
-bool ClayWidgets_CheckboxEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, bool *value, bool disabled);
 bool ClayWidgets_Toggle(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, bool *value);
-bool ClayWidgets_ToggleEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, bool *value, bool disabled);
 bool ClayWidgets_Radio(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, int32_t optionValue, int32_t *selectedValue);
-bool ClayWidgets_Tab(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, int32_t optionValue, int32_t *selectedValue);
-bool ClayWidgets_TabEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, int32_t optionValue, int32_t *selectedValue, ClayWidgets_TabStyle style);
+bool ClayWidgets_Tab(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, int32_t optionValue, int32_t *selectedValue, ClayWidgets_TabOptions options);
 bool ClayWidgets_Segmented(ClayWidgets_Context *ctx, Clay_ElementId id, const Clay_String *segments, int32_t segmentCount, int32_t *selectedIndex);
 bool ClayWidgets_Slider(ClayWidgets_Context *ctx, Clay_ElementId id, float *value, ClayWidgets_SliderOptions options);
 bool ClayWidgets_Stepper(ClayWidgets_Context *ctx, Clay_ElementId id, int32_t *value, ClayWidgets_StepperOptions options);
@@ -243,7 +252,25 @@ bool ClayWidgets_Stepper(ClayWidgets_Context *ctx, Clay_ElementId id, int32_t *v
 
 `ClayWidgets_ButtonOptions` carries `variant` (`DEFAULT`, `PRIMARY`, `DANGER`),
 `disabled`, and an optional `sizing` override - the zero value is
-`CLAY_SIZING_FIT(0, 0)`, i.e. wrap to the label.
+`CLAY_SIZING_FIT(0, 0)`, i.e. wrap to the label. Zero-initialize it for a plain
+button (`{}` in C++):
+
+```cpp
+if (ClayWidgets_Button(&ui, CLAY_ID("Save"), CLAY_STRING("Save"), {})) save();
+```
+
+A button clicks on a release over the button the press started on, or on
+Enter/Space while focused. Checkboxes, toggles, radios, tabs and collapsible
+headers click the same way.
+
+`Checkbox` and `Toggle` take no options; disable them with the disabled scope
+(see [Conventions](#conventions)):
+
+```cpp
+ClayWidgets_BeginDisabled(&ui, !online);
+ClayWidgets_Checkbox(&ui, CLAY_ID("Sync"), CLAY_STRING("Sync"), &sync);
+ClayWidgets_EndDisabled(&ui);
+```
 
 `ClayWidgets_SliderOptions` is `{minValue, maxValue, step, showValue,
 valueDecimals, disabled, showThumb}`; `valueDecimals <= 0` derives the precision
@@ -253,12 +280,14 @@ range) and jumps with Home/End. `ClayWidgets_StepperOptions` is
 `{minValue, maxValue, step, disabled}`; a focused stepper increments with
 Up/Right and decrements with Down/Left.
 
-Tab styles are `PILL` (standalone navigation pill), `ATTACHED` (top-rounded
+`ClayWidgets_TabOptions` is `{style}`; zero-initialized it draws a pill. Tab
+styles are `PILL` (standalone navigation pill), `ATTACHED` (top-rounded
 with an accent underline, meant to sit in the header row of a framed tab plane)
 and `SIDEBAR` (a full-width, left-aligned row with an accent bar on the current
 page, for a vertical page list beside the content).
 Radios, tabs and segmented cells all behave as one-of-N over a caller-owned
-selection; a focused segmented control moves with Left/Right.
+selection; a focused segmented control moves with Left/Right and jumps with
+Home/End.
 
 ### Numeric input
 
@@ -303,6 +332,8 @@ with an optional `#`. Complete hex values apply immediately; incomplete drafts
 revert on Enter or loss of focus.
 Pointer drags continue outside the spectrum and clamp at its edges.
 The caller owns the `Clay_Color` (channels 0-255); each picker needs a unique ID.
+`ClayWidgets_RequestFocus` with a dialog-mode picker's own ID focuses its
+swatch button.
 Hue is retained through grey/black so adjusting luminance does not lose it.
 The spectrum uses ordinary Clay rectangles (about 2,300 elements per open
 picker), and works with all backends and the single-header distribution.
@@ -328,7 +359,8 @@ at most one editor is focused at a time.
 
 `ClayWidgets_TextInputOptions`: `placeholder`, `clearOnEnter`, `disabled`,
 `readOnly`, `history`, `validate`, `validationUserData`, `result`.
-`ClayWidgets_TextAreaOptions` adds `height` (0 = about five lines) and `noWrap`.
+`ClayWidgets_TextAreaOptions` has no `clearOnEnter` and adds `height` (0 = about
+five lines) and `noWrap`.
 
 - `readOnly` keeps focus, navigation, selection and copy working while
   suppressing mutation. `disabled` also prevents focus and selection; the text
@@ -378,8 +410,7 @@ bool ClayWidgets_Combo(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String 
                        const Clay_String *items, int32_t itemCount, int32_t *selectedIndex);
 bool ClayWidgets_ListBox(ClayWidgets_Context *ctx, Clay_ElementId id,
                          const Clay_String *items, int32_t itemCount, int32_t *selectedIndex);
-bool ClayWidgets_SelectRow(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Color swatch, Clay_String text, bool selected);
-bool ClayWidgets_SelectRowEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Color swatch, Clay_String text, Clay_String trailing, bool selected);
+bool ClayWidgets_SelectRow(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String text, bool selected, ClayWidgets_SelectRowOptions options);
 bool ClayWidgets_TreeNode(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String label, int32_t depth, bool *expanded);
 bool ClayWidgets_TreeLeaf(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String label, int32_t depth);
 const ClayWidgets_TreeItem *ClayWidgets_TreeView(ClayWidgets_Context *ctx, Clay_ElementId id,
@@ -388,10 +419,16 @@ const ClayWidgets_TreeItem *ClayWidgets_TreeView(ClayWidgets_Context *ctx, Clay_
 
 The combo dropdown caps its height at about 40% of the layout and scrolls,
 opens upward when there is no room below the trigger, and keeps the keyboard
-highlight in view. `ListBox` renders every row and grows to fit - wrap it in a
+highlight in view. It is a popup (see
+[Overlays](#overlays-focus-and-disabled-groups)): opening it closes any open
+menu, and Escape or a press outside closes it. While it is open, typing jumps
+to the next item whose label starts with what was typed, searching from the
+highlighted item, as it does from the selected item in a focused `ListBox`.
+`ListBox` renders every row and grows to fit - wrap it in a
 scroll panel for a fixed height, or use `VirtualList` for large data. Use -1 for
-"nothing selected". `SelectRow` is the standalone row for caller-owned loops: an
-optional leading swatch (zero alpha omits it), a label and an optional dim
+"nothing selected". `SelectRow` is the standalone row for caller-owned loops: a
+label plus, from `ClayWidgets_SelectRowOptions` `{swatch, trailing}`, an
+optional leading swatch (zero alpha omits it) and an optional dim
 trailing string (zero length omits it). Tree rows are drawn one at a time by a
 caller-owned recursion; declare a node's children only when `TreeNode` returns
 true, passing `depth + 1`.
@@ -413,12 +450,15 @@ typedef struct ClayWidgets_TableColumn { Clay_String title; Clay_SizingAxis widt
 
 bool ClayWidgets_BeginTable(ClayWidgets_Context *ctx, Clay_ElementId id, const ClayWidgets_TableColumn *columns, int32_t columnCount);
 bool ClayWidgets_TableRow(ClayWidgets_Context *ctx, Clay_ElementId rowId, const Clay_String *cells, int32_t cellCount, int32_t rowIndex, bool selected);
-void ClayWidgets_EndTable(ClayWidgets_Context *ctx, Clay_ElementId id);
+void ClayWidgets_EndTable(ClayWidgets_Context *ctx);
 ```
 
 Rows are zebra-striped, hover-highlighted and selectable (`TableRow` returns
 true on click). Emit rows and call `EndTable` only when `BeginTable` returns
-true. Up to 12 columns. Nested basic tables restore the enclosing column state.
+true. Up to `CLAY_WIDGETS_MAX_TABLE_COLUMNS` (12) columns; extra columns are
+dropped and reported. Basic tables nest up to `CLAY_WIDGETS_MAX_TABLE_NESTING`
+(4) deep, each restoring the enclosing column state; a `BeginTable` past that
+returns false.
 
 ### Virtual list, searchable combo, data table
 
@@ -434,21 +474,22 @@ bool ClayWidgets_VirtualList(ClayWidgets_Context *ctx, Clay_ElementId id, int32_
 bool ClayWidgets_SearchableCombo(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String label,
     const Clay_String *items, int32_t count, int32_t *selected, char *query, int32_t queryCapacity);
 
+typedef void (*ClayWidgets_DrawTableCellFunction)(ClayWidgets_Context *ctx, Clay_ElementId contentId,
+    int32_t record, int32_t column, void *userData);
+
 bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
     const ClayWidgets_TableColumn *columns, int32_t columnCount, int32_t rowCount,
     ClayWidgets_TableCellFunction cell, ClayWidgets_TableCompareFunction compare, void *userData,
     int32_t *order, bool *selection, ClayWidgets_TableState *state,
-    ClayWidgets_TableOptions options);         // { height, rowHeight, minColumnWidth, disabled }
-
-typedef void (*ClayWidgets_DrawTableCellFunction)(ClayWidgets_Context *ctx, Clay_ElementId contentId,
-    int32_t record, int32_t column, void *userData);
+    ClayWidgets_TableOptions options,          // { height, rowHeight, minColumnWidth, disabled }
+    const ClayWidgets_DrawTableCellFunction *drawCells);
 ```
 
 Callbacks return borrowed strings that stay valid through rendering.
 
 `VirtualList` emits only the visible rows plus overscan, so normal rendering
-cost follows the viewport, not the item count. Type-ahead searches labels and
-can visit every item. Empty lists are fine.
+cost follows the viewport, not the item count. Type-ahead searches labels from
+the current item and can visit every item. Empty lists are fine.
 
 `SearchableCombo` pairs an always-visible filter field with a dropdown. The
 query buffer is caller-owned and persistent; filtering is substring matching
@@ -474,12 +515,14 @@ during layout.
   range, Ctrl+A selects all, and arrow/Home/End navigation reveals the row.
 - `sortChanged`, `selectionChanged` and `widthChanged` on the state reset on
   every call.
-- Up to 12 columns. The application owns insertion and deletion, must keep the
+- Up to `CLAY_WIDGETS_MAX_TABLE_COLUMNS` (12) columns, the cap the basic table
+  shares; a table with more draws nothing and returns false. The application
+  owns insertion and deletion, must keep the
   arrays a valid permutation/selection as records change, and re-applies sorting
   after data changes if it wants it.
 
-`ClayWidgets_DataTableEx` accepts the same arguments as `DataTable` and a final
-array of `columnCount` draw callbacks. A null entry uses the text callback.
+The final `drawCells` argument is null for an all-text table. Otherwise it is
+an array of `columnCount` draw callbacks. A null entry uses the text callback.
 When every column supplies a renderer, the text callback can be null. The
 table invokes renderers only for the visible rows and overscan. Pass the supplied
 `contentId` directly to a widget in the cell and bind its value to the original
@@ -494,27 +537,32 @@ ClayWidgets_DrawTableCellFunction cells[] = {nullptr,
         auto *tasks = static_cast<Task *>(data);
         ClayWidgets_Checkbox(ctx, id, CLAY_STRING("Done"), &tasks[record].done);
     }};
-ClayWidgets_DataTableEx(&ui, tableId, columns, 2, count, taskText, compareTasks,
+ClayWidgets_DataTable(&ui, tableId, columns, 2, count, taskText, compareTasks,
     tasks, order, selection, &state, options, cells);
 ```
 
 ## Containers and panels
 
 ```c
-void ClayWidgets_BeginCard(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title);
-void ClayWidgets_BeginCardEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, Clay_SizingAxis width, Clay_SizingAxis height);
-void ClayWidgets_EndCard(ClayWidgets_Context *ctx, Clay_ElementId id);
+void ClayWidgets_BeginCard(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, ClayWidgets_CardOptions options);
+void ClayWidgets_EndCard(ClayWidgets_Context *ctx);
 bool ClayWidgets_BeginCollapsible(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, bool *open);
-void ClayWidgets_EndCollapsible(ClayWidgets_Context *ctx, Clay_ElementId id);
+void ClayWidgets_EndCollapsible(ClayWidgets_Context *ctx);
 Clay_ElementId ClayWidgets_BeginScrollPanel(ClayWidgets_Context *ctx, Clay_ElementId id, ClayWidgets_ScrollPanelOptions options);
-void ClayWidgets_EndScrollPanel(ClayWidgets_Context *ctx, Clay_ElementId id);
+void ClayWidgets_EndScrollPanel(ClayWidgets_Context *ctx);
 void ClayWidgets_ScrollBar(ClayWidgets_Context *ctx, Clay_ElementId scrollContainerId);
 ```
 
+Every End call takes only the context: it closes the innermost open container
+of its kind.
+
 A card is a bordered, padded surface; an empty title gives an untitled panel
-with no header row or separator. `BeginCard` grows to its parent's width and
-fits its content's height. A collapsible returns true while open - declare the
-body and call `End` only then; a column of them forms an accordion.
+with no header row or separator. `ClayWidgets_CardOptions` is `{width, height}`,
+both `Clay_SizingAxis`: zero-initialized (`{}`), the card grows to its parent's
+width and fits its content's height. A zero width always means grow, so ask for
+a fitted width with a non-zero minimum. A collapsible returns true while open -
+declare the body and call `End` only then; a column of them forms an accordion.
+Its header toggles on a click or on Enter/Space while focused.
 
 `ClayWidgets_ScrollPanelOptions` is `{width, height, fadeMargin, padding,
 childGap}`, where zeros take the theme defaults. The panel insets its content by
@@ -526,7 +574,7 @@ typedef struct ClayWidgets_SplitOptions { Clay_Sizing sizing; bool vertical; flo
 typedef struct ClayWidgets_ResizableOptions { float minWidth, minHeight, maxWidth, maxHeight; } ClayWidgets_ResizableOptions;
 
 bool ClayWidgets_BeginSplit(ClayWidgets_Context *ctx, Clay_ElementId id, float *ratio, ClayWidgets_SplitOptions options);
-void ClayWidgets_NextSplit(ClayWidgets_Context *ctx, Clay_ElementId id, bool vertical);
+void ClayWidgets_NextSplit(ClayWidgets_Context *ctx);
 void ClayWidgets_EndSplit(ClayWidgets_Context *ctx);
 bool ClayWidgets_BeginResizablePanel(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Dimensions *size, ClayWidgets_ResizableOptions options);
 void ClayWidgets_EndResizablePanel(ClayWidgets_Context *ctx);
@@ -538,7 +586,7 @@ split.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(240)};
 split.minFirst = split.minSecond = 60;
 if (ClayWidgets_BeginSplit(&ui, CLAY_ID("Panes"), &ratio, split)) {
     drawFirstPane();
-    ClayWidgets_NextSplit(&ui, CLAY_ID("Panes"), split.vertical);
+    ClayWidgets_NextSplit(&ui);
     drawSecondPane();
     ClayWidgets_EndSplit(&ui);
 }
@@ -547,7 +595,10 @@ if (ClayWidgets_BeginSplit(&ui, CLAY_ID("Panes"), &ratio, split)) {
 `ratio` is the caller-owned fraction of the container taken by the first pane.
 The divider accepts drag, arrows and Home/End. A vertical split stacks the
 panes. Give the split a definite size along its split axis; minimum sizes are
-best-effort when their sum exceeds the space available. `BeginResizablePanel`
+best-effort when their sum exceeds the space available. Call `NextSplit` and
+`EndSplit` only when `BeginSplit` returns true; both act on the innermost open
+split. Splits nest up to `CLAY_WIDGETS_MAX_SPLIT_NESTING` (8) deep, and a
+`BeginSplit` past that returns false. `BeginResizablePanel`
 takes caller-owned dimensions with min/max constraints and resizes from its
 corner handle by pointer or arrow keys. These are layout panels - not native
 movable windows, and not a docking system.
@@ -555,40 +606,43 @@ movable windows, and not a docking system.
 ## Overlays, focus and disabled groups
 
 ```c
-bool ClayWidgets_BeginModal(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, bool *open);
-bool ClayWidgets_BeginModalEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, bool *open, ClayWidgets_ModalOptions options);
-void ClayWidgets_EndModal(ClayWidgets_Context *ctx, Clay_ElementId id);
+bool ClayWidgets_BeginModal(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title, bool *open, ClayWidgets_ModalOptions options);
+void ClayWidgets_EndModal(ClayWidgets_Context *ctx);
 bool ClayWidgets_BeginMenu(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String title);
-void ClayWidgets_EndMenu(ClayWidgets_Context *ctx, Clay_ElementId id);
+void ClayWidgets_EndMenu(ClayWidgets_Context *ctx);
 bool ClayWidgets_MenuItem(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String label);
 bool ClayWidgets_MenuCheckItem(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String label, bool *value);
 void ClayWidgets_MenuSeparator(ClayWidgets_Context *ctx);
 bool ClayWidgets_RightClicked(ClayWidgets_Context *ctx, Clay_ElementId id);
 void ClayWidgets_OpenContextMenu(ClayWidgets_Context *ctx, Clay_ElementId menuId, float x, float y);
 bool ClayWidgets_BeginContextMenu(ClayWidgets_Context *ctx, Clay_ElementId menuId);
-void ClayWidgets_EndContextMenu(ClayWidgets_Context *ctx, Clay_ElementId menuId);
-void ClayWidgets_Tooltip(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Clay_String text);
-void ClayWidgets_TooltipEx(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Clay_String text, float delaySeconds);
+void ClayWidgets_EndContextMenu(ClayWidgets_Context *ctx);
+void ClayWidgets_Tooltip(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Clay_String text, float delaySeconds);
 void ClayWidgets_ShowToast(ClayWidgets_Context *ctx, Clay_String message, ClayWidgets_BadgeVariant variant, float durationSeconds);
 void ClayWidgets_ToastLayer(ClayWidgets_Context *ctx);
-bool ClayWidgets_BeginDisabled(ClayWidgets_Context *ctx);
+void ClayWidgets_BeginDisabled(ClayWidgets_Context *ctx, bool disabled);
 void ClayWidgets_EndDisabled(ClayWidgets_Context *ctx);
 ```
 
 `BeginModal` opens a fixed, centered dialog; everything between Begin and End is
 the body, and Begin returns false (opening no elements) when the dialog is
-closed. `ClayWidgets_ModalOptions` is `{draggable, width, maxHeight, noEscapeClose, noOutsideClose}` - width 0 means 440px,
-clamped to the viewport:
+closed. `ClayWidgets_ModalOptions` is `{draggable, width, maxHeight, noEscapeClose, noOutsideClose}` - zero-initialize
+it (`{}`) for the default dialog; width 0 means 440px, clamped to the viewport:
 
 ```cpp
-ClayWidgets_BeginModalEx(&ui, CLAY_ID("Props"), CLAY_STRING("Properties"), &open, {true, 440});
+if (ClayWidgets_BeginModal(&ui, CLAY_ID("Props"), CLAY_STRING("Properties"), &open, {true, 440})) {
+    // ... body ...
+    ClayWidgets_EndModal(&ui);
+}
 ```
 
 Dragging starts on the title bar, excluding its close button. The position is
 kept while open, constrained to the viewport when the dialog fits, and reset to
 center on reopening. Drag state comes from the widget state pool; an exhausted
-pool leaves the dialog centered. Both forms close on Escape, on a scrim click,
-or via the X. Set `noEscapeClose` or `noOutsideClose` to disable that dismissal
+pool leaves the dialog centered. The dialog closes on Escape, on a scrim click,
+or via the X. An open popup takes Escape first, so the key closes a combo
+dropdown or menu inside the dialog before it can close the dialog. Set
+`noEscapeClose` or `noOutsideClose` to disable that dismissal
 route; the close button remains available. `maxHeight` defaults to the viewport
 minus theme margins; a positive value imposes a smaller cap. Overflowing body
 content scrolls while the title bar remains visible.
@@ -602,13 +656,16 @@ Modal, menu and combo layers are positioned relative to their enclosing overlay,
 so keep Begin/End pairs balanced. Modal and overlay nesting are bounded at 16; a
 Begin that cannot open returns false.
 
-Only one menu is open at a time; clicking a title toggles it and, once any menu
+A menu-bar menu, a context menu and a combo dropdown are all popups, and only
+one popup is open at a time: opening one closes any other. The context tracks
+it in a single `openPopupId` (the owner's id, zero when none is open). Clicking
+a menu title toggles it and, once any menu
 is open, hovering another title switches to it. A menu closes when an item is
 chosen, on a press outside, or on Escape. Context menus reuse `MenuItem` and
 `MenuSeparator` but float at a stored cursor position. `MenuCheckItem` is a
 `MenuItem` led by a check box showing `*value`; choosing it flips the value and
-closes the menu. Wrap items in `BeginDisabled`/`EndDisabled` to show them greyed
-and inert.
+closes the menu. Wrap items in `ClayWidgets_BeginDisabled(ctx, true)` /
+`ClayWidgets_EndDisabled(ctx)` to show them greyed and inert.
 
 ### Shared actions
 
@@ -636,8 +693,8 @@ precedence over application shortcuts.
 
 Tooltips attach to an already-declared anchor by id, so emit them after the
 anchor element closes while its parent is still open. They appear after the
-pointer rests for `CLAY_WIDGETS_TOOLTIP_DELAY` (0.5s) and pass pointer events
-through.
+pointer rests for `delaySeconds` - pass `CLAY_WIDGETS_TOOLTIP_DELAY` (0.5s) for
+the standard dwell - and pass pointer events through.
 
 `ShowToast` appends to a queue of `CLAY_WIDGETS_MAX_TOASTS` (4), evicting the
 oldest when full; `ToastLayer`, called once per frame near the end, counts the
@@ -645,8 +702,9 @@ timers down and draws the stack above everything else.
 
 Keyboard behavior across overlays: Enter and Space activate controls; menus
 support Up/Down, Home/End, Left/Right between menu-bar titles, Enter/Space to
-choose and Escape to close; lists support Home/End and timed prefix search
-(ASCII case folding, exact UTF-8 otherwise). Tab-focused controls and
+choose and Escape to close, and the keyboard-focused item is highlighted like a
+hovered one; lists support Home/End and timed prefix search from the current
+item (ASCII case folding, exact UTF-8 otherwise). Tab-focused controls and
 keyboard-selected list items are revealed inside their enclosing scroll panel.
 
 ## Scrolling
@@ -743,11 +801,13 @@ Define before including the headers:
 | `CLAY_WIDGETS_TEXT_MAX_BYTES` | 2048 | Clipboard staging buffer size |
 | `CLAY_WIDGETS_MAX_FOCUSABLES` | 128 | Focus-order and menu-item capacity |
 | `CLAY_WIDGETS_SCROLLBAR_WIDTH` | 8 | Scrollbar thickness |
-| `CLAY_WIDGETS_MAX_ANIMS` | 64 | Per-widget eased scalars |
 | `CLAY_WIDGETS_MAX_SCROLL_NESTING` | 8 | Open scroll-panel stack depth |
+| `CLAY_WIDGETS_MAX_SPLIT_NESTING` | 8 | Open split-pane stack depth |
+| `CLAY_WIDGETS_MAX_TABLE_NESTING` | 4 | Open basic-table (`BeginTable`) stack depth |
+| `CLAY_WIDGETS_MAX_TABLE_COLUMNS` | 12 | Columns per basic table or data table; must be <= 16 |
 | `CLAY_WIDGETS_TEXT_SCRATCH_COUNT` | 16 | Per-frame dynamic strings (stepper/slider values) |
 | `CLAY_WIDGETS_MAX_TOASTS` | 4 | Simultaneously visible toasts |
-| `CLAY_WIDGETS_MAX_STATE_SLOTS` | 64 | Retained per-widget state slots |
+| `CLAY_WIDGETS_MAX_STATE_SLOTS` | 128 | Retained per-widget state slots, eased scalars (a toggle's knob) included |
 | `CLAY_WIDGETS_STATE_SLOT_SIZE` | 64 | Bytes per state slot |
 | `CLAY_WIDGETS_HISTORY_DEPTH` | 16 | Undo snapshots per editor |
 | `CLAY_WIDGETS_HISTORY_BYTES` | 8192 | Bytes per snapshot (terminator included) |

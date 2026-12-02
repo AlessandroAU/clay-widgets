@@ -59,7 +59,8 @@ bool ClayWidgets_NumberInput(ClayWidgets_Context *ctx, Clay_ElementId id,
         state->focused = false;
     }
     state->frame = ctx->animFrame;
-    bool disabled = options.disabled || ctx->disabledDepth > 0;
+    ClayWidgets_BeginDisabled(ctx, options.disabled);
+    bool disabled = ctx->disabledDepth > 0;
     int32_t lo = options.minValue, hi = options.maxValue;
     if (hi < lo) { int32_t tmp = lo; lo = hi; hi = tmp; }
     int32_t before = *value;
@@ -71,7 +72,6 @@ bool ClayWidgets_NumberInput(ClayWidgets_Context *ctx, Clay_ElementId id,
     }
     ClayWidgets_EditResult result = {0};
     ClayWidgets_TextInputOptions textOptions = {0};
-    textOptions.disabled = disabled;
     textOptions.validate = ClayWidgets__NumberText;
     textOptions.result = &result;
     ClayWidgets_TextInput(ctx, id, label, state->text, sizeof(state->text), textOptions);
@@ -95,6 +95,7 @@ bool ClayWidgets_NumberInput(ClayWidgets_Context *ctx, Clay_ElementId id,
     }
     state->focused = focused;
     state->last = *value;
+    ClayWidgets_EndDisabled(ctx);
     return !disabled && before != *value;
 }
 #endif

@@ -8,7 +8,8 @@
 // A combo box (dropdown select). The dropdown caps its height (at ~40% of the
 // layout) and scrolls when the item list is longer, opens upward when there is
 // not enough room below the trigger, and keeps the keyboard-highlighted item
-// scrolled into view.
+// scrolled into view. The dropdown is a popup: opening it closes any open menu,
+// and Escape or a press outside closes it.
 bool ClayWidgets_Combo(
     ClayWidgets_Context *ctx,
     Clay_ElementId id,
@@ -24,6 +25,12 @@ bool ClayWidgets_Combo(
 // dropdown reuses it for its own scroll container.
 void ClayWidgets_ScrollBar(ClayWidgets_Context *ctx, Clay_ElementId scrollContainerId);
 
+static void ClayWidgets__OpenCombo(ClayWidgets_Context *ctx, Clay_ElementId id, int32_t selectedIndex, int32_t itemCount) {
+    ClayWidgets__OpenPopup(ctx, id, id.id);
+    ctx->comboHighlightIndex = (selectedIndex >= 0 && selectedIndex < itemCount) ? selectedIndex : 0;
+    ctx->comboScrollToHighlight = true;
+}
+
 bool ClayWidgets_Combo(
     ClayWidgets_Context *ctx,
     Clay_ElementId id,
@@ -36,113 +43,70 @@ bool ClayWidgets_Combo(
         return false;
     }
 
-    bool changed = false;
-    Clay_ElementId triggerId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsComboTrigger"), id.id);
-    Clay_ElementId dropdownId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsComboDropdown"), id.id);
-    // The dropdown's scroll bar floats a few pixels past the dropdown's right
-    // edge, so the dismiss-on-outside-press check below must treat it as
-    // inside. Same derivation as ClayWidgets_ScrollBar uses.
-    Clay_ElementId dropdownScrollBarId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsScrollBarTrack"), dropdownId.id);
+    int32_t initial = *selectedIndex;
+    Clay_ElementId triggerId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsComboTrigger"), 0);
+    Clay_ElementId dropdownId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsComboDropdown"), 0);
 
-    bool triggerOver = Clay_PointerOver(triggerId);
-    bool anyOver = Clay_PointerOver(id) || triggerOver || Clay_PointerOver(dropdownId);
-    if (triggerOver || Clay_PointerOver(dropdownId)) {
+    bool triggerOver = ClayWidgets__Hovered(ctx, triggerId);
+    bool dropdownOver = ClayWidgets__Hovered(ctx, dropdownId);
+    if (triggerOver || dropdownOver) {
         ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
     }
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, anyOver);
-    bool isOpen = (ctx->openComboId == id.id);
-    if (isOpen) ctx->shortcutsBlocked = true;
+    bool focused = ClayWidgets__RegisterFocusable(ctx, id, ClayWidgets__Hovered(ctx, id) || triggerOver || dropdownOver);
+    bool isOpen = ClayWidgets__PopupIsOpen(ctx, id);
     if (isOpen && ctx->comboHighlightIndex >= itemCount) ctx->comboHighlightIndex = itemCount - 1;
 
-    if (isOpen && !focused && ctx->focusedId != 0) {
-        ctx->openComboId = 0;
+    // Focus moving to another widget closes the dropdown, like Escape or a
+    // press outside the trigger and the list.
+    if (isOpen && (ctx->disabledDepth || (!focused && ctx->focusedId != 0))) {
+        ClayWidgets__ClosePopup(ctx, false);
         isOpen = false;
     }
-
-    if (isOpen && focused && ctx->input.keyEscape) {
-        ctx->openComboId = 0;
+    if (isOpen && !ClayWidgets__KeepPopupOpen(ctx, dropdownId, triggerId)) {
         isOpen = false;
-    }
-
-    if (isOpen && ctx->input.pointerPressed) {
-        if (!Clay_PointerOver(triggerId) && !Clay_PointerOver(dropdownId) && !Clay_PointerOver(dropdownScrollBarId)) {
-            ctx->openComboId = 0;
-            isOpen = false;
-        }
     }
 
     if (ClayWidgets__ConsumeClick(ctx, triggerOver)) {
         if (isOpen) {
-            ctx->openComboId = 0;
-            isOpen = false;
+            ClayWidgets__ClosePopup(ctx, false);
         } else {
-            ctx->openComboId = id.id;
-            ctx->comboHighlightIndex = (*selectedIndex >= 0 && *selectedIndex < itemCount)
-                ? *selectedIndex : 0;
-            ctx->comboScrollToHighlight = true;
-            isOpen = true;
+            ClayWidgets__OpenCombo(ctx, id, *selectedIndex, itemCount);
         }
+        isOpen = !isOpen;
     }
 
     bool openedByKeyboard = focused && !isOpen && ClayWidgets__ActivateFocused(ctx, id);
     if (openedByKeyboard) {
-        ctx->openComboId = id.id;
-        ctx->comboHighlightIndex = (*selectedIndex >= 0 && *selectedIndex < itemCount)
-            ? *selectedIndex : 0;
-        ctx->comboScrollToHighlight = true;
+        ClayWidgets__OpenCombo(ctx, id, *selectedIndex, itemCount);
         isOpen = true;
     }
 
+    // While open the keyboard moves a highlight; Enter or Space commits it.
     if (focused && isOpen) {
-        if (ctx->input.keyHome) { ctx->comboHighlightIndex = 0; ctx->comboScrollToHighlight = true; }
-        if (ctx->input.keyEnd) { ctx->comboHighlightIndex = itemCount - 1; ctx->comboScrollToHighlight = true; }
-        if (ClayWidgets__TypeAhead(ctx, id.id)) {
-            for (int32_t i = 0; i < itemCount; ++i) {
-                if (ClayWidgets__PrefixMatches(items[i], ctx->typeAhead, ctx->typeAheadLength)) {
-                    ctx->comboHighlightIndex = i; ctx->comboScrollToHighlight = true; break;
-                }
-            }
-        }
-        if (ctx->input.keyUp) {
-            ctx->comboHighlightIndex = ctx->comboHighlightIndex > 0
-                ? ctx->comboHighlightIndex - 1 : itemCount - 1;
-            ctx->comboScrollToHighlight = true;
-        }
-        if (ctx->input.keyDown) {
-            ctx->comboHighlightIndex = ctx->comboHighlightIndex < itemCount - 1
-                ? ctx->comboHighlightIndex + 1 : 0;
+        if (ClayWidgets__NavigateIndex(ctx, id.id, itemCount, &ctx->comboHighlightIndex, CLAY_WIDGETS__NAV_WRAP,
+                ClayWidgets__ArrayItemText, (void *)items)
+            || ctx->input.keyHome || ctx->input.keyEnd) {
             ctx->comboScrollToHighlight = true;
         }
         if ((ctx->input.keyEnter || ctx->input.keySpace) && !openedByKeyboard) {
-            if (ctx->comboHighlightIndex >= 0 && ctx->comboHighlightIndex < itemCount) {
-                changed = *selectedIndex != ctx->comboHighlightIndex;
-                *selectedIndex = ctx->comboHighlightIndex;
-            }
-            ctx->openComboId = 0;
+            if (ctx->comboHighlightIndex >= 0) *selectedIndex = ctx->comboHighlightIndex;
+            ClayWidgets__ClosePopup(ctx, false);
             isOpen = false;
         }
     }
 
-    if (isOpen) {
-        for (int32_t i = 0; i < itemCount; i++) {
-            Clay_ElementId itemId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsComboItem"), i);
-            bool itemOver = Clay_PointerOver(itemId);
-            if (itemOver) {
-                ctx->comboHighlightIndex = i;
-            }
-            if (ClayWidgets__ConsumeClick(ctx, itemOver)) {
-                changed = *selectedIndex != i;
-                *selectedIndex = i;
-                ctx->openComboId = 0;
-                isOpen = false;
-                break;
-            }
+    // Resolve item hover and clicks before layout so the choice paints this frame.
+    for (int32_t i = 0; isOpen && i < itemCount; i++) {
+        ClayWidgets__Interaction item = ClayWidgets__InteractRow(ctx, ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsComboItem"), i));
+        if (item.over) {
+            ctx->comboHighlightIndex = i;
+        }
+        if (item.clicked) {
+            *selectedIndex = i;
+            ClayWidgets__ClosePopup(ctx, false);
+            isOpen = false;
         }
     }
-
-    Clay_ElementData triggerData = Clay_GetElementData(triggerId);
-    Clay_ElementData dropdownData = Clay_GetElementData(dropdownId);
-    float dropdownMinWidth = triggerData.found ? triggerData.boundingBox.width : 0.0f;
 
     const float fieldHeight = ClayWidgets__FieldHeight(ctx);
     float r = (float)ctx->theme.radiusSm;
@@ -150,56 +114,21 @@ bool ClayWidgets_Combo(
     // The dropdown is a scroll container capped at a fraction of the layout
     // height, so a long item list scrolls instead of running off the screen.
     float itemHeightEstimate = (float)ctx->theme.fontSizeBody + 2.0f * (float)ctx->theme.spacing.sm;
-    float maxDropdownHeight = ctx->layoutDimensions.height * 0.4f;
-    if (maxDropdownHeight < itemHeightEstimate * 3.0f) {
-        maxDropdownHeight = itemHeightEstimate * 3.0f;
-    }
+    float maxDropdownHeight = fmaxf(ctx->layoutDimensions.height * 0.4f, itemHeightEstimate * 3.0f);
     bool mayScroll = itemHeightEstimate * (float)itemCount > maxDropdownHeight;
+    float dropdownHeightEstimate = fminf(itemHeightEstimate * (float)itemCount + 2.0f, maxDropdownHeight);
+    ClayWidgets__PopupPlacement placement = ClayWidgets__PlacePopup(ctx, triggerId, dropdownId, 0.0f, dropdownHeightEstimate, 0.0f);
+    bool flipUp = isOpen && placement.up;
 
-    // Open upward when the dropdown wouldn't fit below the trigger but would
-    // above it. Uses last frame's actual dropdown height once it exists (the
-    // item-height estimate on the opening frame).
-    float dropdownHeightEstimate = itemHeightEstimate * (float)itemCount + 2.0f;
-    if (dropdownHeightEstimate > maxDropdownHeight) {
-        dropdownHeightEstimate = maxDropdownHeight;
-    }
-    if (isOpen && dropdownData.found) {
-        dropdownHeightEstimate = dropdownData.boundingBox.height;
-    }
-    bool flipUp = false;
-    if (isOpen && triggerData.found) {
-        float spaceBelow = ctx->layoutDimensions.height
-            - (triggerData.boundingBox.y + triggerData.boundingBox.height);
-        float spaceAbove = triggerData.boundingBox.y;
-        flipUp = spaceBelow < dropdownHeightEstimate && spaceAbove >= dropdownHeightEstimate;
-    }
-
-    // Scroll the keyboard-highlighted item into view (set on open and on
-    // Up/Down, not on hover - scrolling under the pointer would re-highlight
-    // and fight the wheel). Uses last frame's boxes, so the first open frame
-    // leaves the flag set and applies one frame later.
+    // Scroll the keyboard-highlighted item into view (set on open and on the
+    // navigation keys, not on hover - scrolling under the pointer would
+    // re-highlight and fight the wheel). Uses last frame's boxes, so the first
+    // open frame leaves the flag set and applies one frame later.
     if (isOpen && ctx->comboScrollToHighlight) {
-        Clay_ScrollContainerData dropScroll = Clay_GetScrollContainerData(dropdownId);
         Clay_ElementId highlightId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsComboItem"), ctx->comboHighlightIndex);
-        Clay_ElementData highlightData = Clay_GetElementData(highlightId);
-        if (dropScroll.found && dropScroll.scrollPosition && highlightData.found && dropdownData.found) {
-            float viewTop = dropdownData.boundingBox.y;
-            float viewBottom = viewTop + dropdownData.boundingBox.height;
-            float itemTop = highlightData.boundingBox.y;
-            float itemBottom = itemTop + highlightData.boundingBox.height;
-            float adjust = 0.0f;
-            if (itemTop < viewTop) {
-                adjust = viewTop - itemTop;
-            } else if (itemBottom > viewBottom) {
-                adjust = viewBottom - itemBottom;
-            }
-            if (adjust != 0.0f) {
-                float maxScroll = dropScroll.contentDimensions.height - dropScroll.scrollContainerDimensions.height;
-                if (maxScroll < 0.0f) {
-                    maxScroll = 0.0f;
-                }
-                dropScroll.scrollPosition->y = ClayWidgets__Clamp(dropScroll.scrollPosition->y + adjust, -maxScroll, 0.0f);
-            }
+        if (Clay_GetElementData(highlightId).found && Clay_GetElementData(dropdownId).found
+            && Clay_GetScrollContainerData(dropdownId).found) {
+            ClayWidgets__ScrollIntoView(highlightId, dropdownId);
             ctx->comboScrollToHighlight = false;
         }
     }
@@ -221,15 +150,17 @@ bool ClayWidgets_Combo(
     if (focused) {
         ClayWidgets__FocusRect(ctx, triggerId);
     }
-    ClayWidgets_SetEdge(ctx, dropdownId, CLAY_WIDGETS_EDGE_RAISED);
-    ClayWidgets_SetShadow(ctx, dropdownId);
 
-    // While open, square the trigger corners on the side the dropdown joins.
+    // While open, the trigger and the list read as one shape: both square the
+    // corners on the side where they join.
     Clay_CornerRadius triggerRadius = { r, r, r, r };
-    if (isOpen) {
-        triggerRadius = flipUp
-            ? CLAY__INIT(Clay_CornerRadius) { 0.0f, 0.0f, r, r }
-            : CLAY__INIT(Clay_CornerRadius) { r, r, 0.0f, 0.0f };
+    Clay_CornerRadius dropdownRadius = { r, r, r, r };
+    if (isOpen && flipUp) {
+        triggerRadius.topLeft = triggerRadius.topRight = 0.0f;
+        dropdownRadius.bottomLeft = dropdownRadius.bottomRight = 0.0f;
+    } else if (isOpen) {
+        triggerRadius.bottomLeft = triggerRadius.bottomRight = 0.0f;
+        dropdownRadius.topLeft = dropdownRadius.topRight = 0.0f;
     }
 
     CLAY(id, {
@@ -240,11 +171,9 @@ bool ClayWidgets_Combo(
         },
     }) {
         if (label.length > 0 && label.chars) {
-            CLAY_TEXT(label, {
-                .textColor = ctx->theme.textMutedColor,
-                .fontId = ctx->theme.fontBody,
-                .fontSize = ctx->theme.fontSizeSmall,
-            });
+            Clay_TextElementConfig caption = ClayWidgets__BodyText(ctx, ctx->theme.textMutedColor);
+            caption.fontSize = ctx->theme.fontSizeSmall;
+            CLAY_TEXT(label, caption);
         }
 
         CLAY(triggerId, {
@@ -275,12 +204,7 @@ bool ClayWidgets_Combo(
                     .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIT(0, 0) },
                 },
             }) {
-                CLAY_TEXT(displayText, {
-                    .textColor = ctx->theme.textColor,
-                    .fontId = ctx->theme.fontBody,
-                    .fontSize = ctx->theme.fontSizeBody,
-                    .wrapMode = CLAY_TEXT_WRAP_NONE,
-                });
+                ClayWidgets__TextLine(ctx, displayText, ctx->theme.textColor);
             }
             CLAY(arrowId, {
                 .layout = {
@@ -292,104 +216,70 @@ bool ClayWidgets_Combo(
                 },
                 .backgroundColor = beveled ? ctx->theme.surfaceAltColor : CLAY__INIT(Clay_Color) { 0, 0, 0, 0 },
             }) {
-                CLAY_TEXT(CLAY_STRING("v"), {
-                    .textColor = beveled ? ctx->theme.textColor : ctx->theme.textMutedColor,
-                    .fontId = ctx->theme.fontBody,
-                    .fontSize = ctx->theme.fontSizeBody,
-                });
+                ClayWidgets__Text(ctx, CLAY_STRING("v"), beveled ? ctx->theme.textColor : ctx->theme.textMutedColor);
             }
         }
 
-        if (isOpen && ClayWidgets__PushOverlay(ctx, 100)) {
-            CLAY(dropdownId, {
-                .layout = {
-                    .sizing = {
-                        .width = CLAY_SIZING_FIT(dropdownMinWidth, 0),
-                        .height = CLAY_SIZING_FIT(0, maxDropdownHeight),
-                    },
-                    // Reserve a gutter so items never sit under the floating
-                    // scroll bar when the list is long enough to scroll.
-                    .padding = { .right = (uint16_t)(mayScroll ? CLAY_WIDGETS_SCROLLBAR_WIDTH + ctx->theme.spacing.xs : 0) },
-                    .childGap = 0,
-                    .layoutDirection = CLAY_TOP_TO_BOTTOM,
-                },
-                .backgroundColor = beveled ? ctx->theme.fieldColor : ctx->theme.surfaceAltColor,
-                .cornerRadius = flipUp
-                    ? CLAY__INIT(Clay_CornerRadius) { r, r, 0.0f, 0.0f }
-                    : CLAY__INIT(Clay_CornerRadius) { 0.0f, 0.0f, r, r },
-                .floating = {
-                    .parentId = triggerId.id,
-                    .zIndex = ClayWidgets__OverlayZ(ctx, 0),
-                    .attachPoints = flipUp
-                        ? CLAY__INIT(Clay_FloatingAttachPoints) {
-                              .element = CLAY_ATTACH_POINT_LEFT_BOTTOM,
-                              .parent = CLAY_ATTACH_POINT_LEFT_TOP,
-                          }
-                        : CLAY__INIT(Clay_FloatingAttachPoints) {
-                              .element = CLAY_ATTACH_POINT_LEFT_TOP,
-                              .parent = CLAY_ATTACH_POINT_LEFT_BOTTOM,
-                          },
-                    .attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID,
-                },
-                .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() },
-                .border = ClayWidgets__EdgeBorder(ctx, ctx->theme.focusRingColor, CLAY__INIT(Clay_BorderWidth) {
-                    1, 1, (uint16_t)(flipUp ? 1 : 0), (uint16_t)(flipUp ? 0 : 1), 0 }),
-            }) {
-                for (int32_t i = 0; i < itemCount; i++) {
-                    Clay_ElementId itemId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsComboItem"), i);
-                    bool itemOver = Clay_PointerOver(itemId);
-                    bool isHighlighted = (i == ctx->comboHighlightIndex);
-                    bool isSelected = (i == *selectedIndex);
-
-                    Clay_Color itemBg = beveled ? ctx->theme.fieldColor : ctx->theme.surfaceAltColor;
-                    Clay_Color itemText = ctx->theme.textColor;
-                    if (itemOver || isHighlighted) {
-                        itemBg = ctx->theme.selectionColor;
-                        itemText = ctx->theme.onSelectionColor;
-                    } else if (isSelected) {
-                        itemBg = ctx->theme.accentMutedColor;
-                    }
-
-                    // The item on the panel's rounded end has to carry that
-                    // rounding itself, or its highlight paints past the arc.
-                    Clay_CornerRadius itemRadius = CLAY__INIT(Clay_CornerRadius) CLAY__DEFAULT_STRUCT;
-                    if (flipUp && i == 0) {
-                        itemRadius.topLeft = itemRadius.topRight = r;
-                    }
-                    if (!flipUp && i == itemCount - 1) {
-                        itemRadius.bottomLeft = itemRadius.bottomRight = r;
-                    }
-
-                    CLAY(itemId, {
-                        .layout = {
-                            .sizing = {
-                                .width = CLAY_SIZING_GROW(0),
-                                .height = CLAY_SIZING_FIT(0, 0),
-                            },
-                            .padding = CLAY_PADDING_ALL(ctx->theme.spacing.sm),
-                            .childAlignment = { .x = CLAY_ALIGN_X_LEFT, .y = CLAY_ALIGN_Y_CENTER },
-                        },
-                        .backgroundColor = itemBg,
-                        .cornerRadius = itemRadius,
-                        .transition = ClayWidgets__ColorTransition(ctx),
-                    }) {
-                        CLAY_TEXT(items[i], {
-                            .textColor = itemText,
-                            .fontId = ctx->theme.fontBody,
-                            .fontSize = ctx->theme.fontSizeBody,
-                            .wrapMode = CLAY_TEXT_WRAP_NONE,
-                        });
-                    }
+        // The list: a popup panel restyled to join the trigger - as wide as it
+        // at least, no gap, and the focus ring carried around the three open
+        // sides.
+        Clay_ElementDeclaration panel = ClayWidgets__PopupPanelDeclaration(ctx);
+        panel.layout.sizing.width = CLAY_SIZING_FIT(placement.anchorWidth, 0);
+        panel.layout.sizing.height = CLAY_SIZING_FIT(0, maxDropdownHeight);
+        // Reserve a gutter so items never sit under the floating scroll bar
+        // when the list is long enough to scroll.
+        panel.layout.padding.right = (uint16_t)(mayScroll ? CLAY_WIDGETS_SCROLLBAR_WIDTH + ctx->theme.spacing.xs : 0);
+        panel.backgroundColor = beveled ? ctx->theme.fieldColor : ctx->theme.surfaceAltColor;
+        panel.cornerRadius = dropdownRadius;
+        panel.border = ClayWidgets__EdgeBorder(ctx, ctx->theme.focusRingColor, CLAY__INIT(Clay_BorderWidth) {
+            1, 1, (uint16_t)(flipUp ? 1 : 0), (uint16_t)(flipUp ? 0 : 1), 0 });
+        panel.floating.parentId = triggerId.id;
+        panel.floating.attachPoints.element = flipUp ? CLAY_ATTACH_POINT_LEFT_BOTTOM : CLAY_ATTACH_POINT_LEFT_TOP;
+        panel.floating.attachPoints.parent = flipUp ? CLAY_ATTACH_POINT_LEFT_TOP : CLAY_ATTACH_POINT_LEFT_BOTTOM;
+        panel.floating.attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID;
+        if (isOpen && ClayWidgets__BeginPopupPanel(ctx, dropdownId, panel)) {
+            for (int32_t i = 0; i < itemCount; i++) {
+                Clay_ElementId itemId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsComboItem"), i);
+                // The highlight has to stay visible on the selected item too.
+                bool highlighted = ClayWidgets__Hovered(ctx, itemId) || i == ctx->comboHighlightIndex;
+                ClayWidgets__RowColors colors = ClayWidgets__RowColorsFor(ctx, i == *selectedIndex && !highlighted, highlighted);
+                // Resting items are opaque rather than clear, so the list reads
+                // as one sheet edge to edge: on a beveled theme they cover the
+                // panel's raised edge, which a classic drop-down list doesn't have.
+                if (i != *selectedIndex && !highlighted) {
+                    colors.background = panel.backgroundColor;
                 }
 
-                ClayWidgets_ScrollBar(ctx, dropdownId);
+                // The item on the panel's rounded end has to carry that
+                // rounding itself, or its highlight paints past the arc.
+                Clay_CornerRadius itemRadius = CLAY__INIT(Clay_CornerRadius) CLAY__DEFAULT_STRUCT;
+                if (i == 0) {
+                    itemRadius.topLeft = itemRadius.topRight = dropdownRadius.topLeft;
+                }
+                if (i == itemCount - 1) {
+                    itemRadius.bottomLeft = itemRadius.bottomRight = dropdownRadius.bottomLeft;
+                }
+
+                CLAY(itemId, {
+                    .layout = {
+                        .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIT(0, 0) },
+                        .padding = CLAY_PADDING_ALL(ctx->theme.spacing.sm),
+                        .childAlignment = { .x = CLAY_ALIGN_X_LEFT, .y = CLAY_ALIGN_Y_CENTER },
+                    },
+                    .backgroundColor = colors.background,
+                    .cornerRadius = itemRadius,
+                    .transition = ClayWidgets__ColorTransition(ctx),
+                }) {
+                    ClayWidgets__TextLine(ctx, items[i], colors.text);
+                }
             }
-            ClayWidgets__PopOverlay(ctx);
+
+            ClayWidgets_ScrollBar(ctx, dropdownId);
+            ClayWidgets__EndPopupPanel(ctx);
         }
     }
 
-    if (isOpen) ctx->declaredOpenComboId = id.id;
-    return changed;
+    return initial != *selectedIndex;
 }
 
 #endif

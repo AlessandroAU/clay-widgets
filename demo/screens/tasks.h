@@ -49,8 +49,7 @@ static void DrawTasksView(ClayWidgets_Context &ui, DemoState &s, bool compactLay
             }) {
                 ClayWidgets_Combo(&ui, CLAY_ID("NewTaskPriority"), CLAY_STRING("Priority"),
                     kPriorityNames, 3, &s.newTaskPriority);
-                buttonAdd = ClayWidgets_ButtonEx(&ui, CLAY_ID("AddTaskButton"), CLAY_STRING("Add Task"),
-                    ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_PRIMARY, false});
+                buttonAdd = ClayWidgets_Button(&ui, CLAY_ID("AddTaskButton"), CLAY_STRING("Add Task"), ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_PRIMARY, false});
             }
 
             const char *titleToAdd = nullptr;
@@ -106,7 +105,7 @@ static void DrawTasksView(ClayWidgets_Context &ui, DemoState &s, bool compactLay
                     }
                     Clay_String trailing = t.done ? CLAY_STRING("done") : kPriorityNames[t.priority];
 
-                    if (ClayWidgets_SelectRowEx(&ui, rowId, swatch, ClayStringFromCString(t.title), trailing, s.selectedTask == i)) {
+                    if (ClayWidgets_SelectRow(&ui, rowId, ClayStringFromCString(t.title), s.selectedTask == i, {swatch, trailing})) {
                         s.selectedTask = i;
                         SetStatus(s, "Selected: %s", t.title);
                     }
@@ -120,7 +119,7 @@ static void DrawTasksView(ClayWidgets_Context &ui, DemoState &s, bool compactLay
                     ClayWidgets_Label(&ui, CLAY_STRING("No tasks match this filter."));
                 }
             }
-            ClayWidgets_EndScrollPanel(&ui, CLAY_ID("TaskListPanel"));
+            ClayWidgets_EndScrollPanel(&ui);
 
             MutedLabel(ui, FormatString(s, "%d of %d tasks shown - right-click a row for actions", shownCount, s.taskCount));
         }
@@ -129,7 +128,7 @@ static void DrawTasksView(ClayWidgets_Context &ui, DemoState &s, bool compactLay
         ClayWidgets_BeginScrollPanel(&ui, CLAY_ID("TaskDetailPanel"),
             ClayWidgets_ScrollPanelOptions{ detailWidth, CLAY_SIZING_GROW(0), 0, 0, ui.theme.spacing.md });
         {
-            ClayWidgets_BeginCard(&ui, CLAY_ID("TaskDetailCard"), CLAY_STRING("Task details"));
+            ClayWidgets_BeginCard(&ui, CLAY_ID("TaskDetailCard"), CLAY_STRING("Task details"), {});
             if (s.taskCount == 0) {
                 ClayWidgets_Label(&ui, CLAY_STRING("Nothing selected - add a task on the left."));
             } else {
@@ -155,7 +154,7 @@ static void DrawTasksView(ClayWidgets_Context &ui, DemoState &s, bool compactLay
                         .layoutDirection = CLAY_LEFT_TO_RIGHT,
                     },
                 }) {
-                    if (ClayWidgets_Button(&ui, CLAY_ID("DetailDuplicate"), CLAY_STRING("Duplicate"))) {
+                    if (ClayWidgets_Button(&ui, CLAY_ID("DetailDuplicate"), CLAY_STRING("Duplicate"), {})) {
                         DuplicateTask(ui, s, s.selectedTask);
                     }
                     DemoTaskTarget target{s, s.selectedTask};
@@ -164,9 +163,9 @@ static void DrawTasksView(ClayWidgets_Context &ui, DemoState &s, bool compactLay
                 }
                 MutedLabel(ui, CLAY_STRING("Edits write straight into the task struct - the list on the left updates live."));
             }
-            ClayWidgets_EndCard(&ui, CLAY_ID("TaskDetailCard"));
+            ClayWidgets_EndCard(&ui);
         }
-        ClayWidgets_EndScrollPanel(&ui, CLAY_ID("TaskDetailPanel"));
+        ClayWidgets_EndScrollPanel(&ui);
     }
 }
 

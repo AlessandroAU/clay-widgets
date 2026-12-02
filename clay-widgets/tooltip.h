@@ -15,13 +15,13 @@
 // it does not matter where in the sibling order it is emitted.
 //
 // The tooltip appears once the pointer has rested over the anchor for
-// CLAY_WIDGETS_TOOLTIP_DELAY seconds and is drawn on top with pointer events
-// passing through, so it never interferes with the control it describes.
+// `delaySeconds` (pass CLAY_WIDGETS_TOOLTIP_DELAY for the standard dwell) and
+// is drawn on top with pointer events passing through, so it never interferes
+// with the control it describes.
 //
-//   ClayWidgets_Button(&ui, CLAY_ID("Save"), CLAY_STRING("Save"));
-//   ClayWidgets_Tooltip(&ui, CLAY_ID("Save"), CLAY_STRING("Write changes to disk"));
-void ClayWidgets_Tooltip(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Clay_String text);
-void ClayWidgets_TooltipEx(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Clay_String text, float delaySeconds);
+//   ClayWidgets_Button(&ui, CLAY_ID("Save"), CLAY_STRING("Save"), {});
+//   ClayWidgets_Tooltip(&ui, CLAY_ID("Save"), CLAY_STRING("Write changes to disk"), CLAY_WIDGETS_TOOLTIP_DELAY);
+void ClayWidgets_Tooltip(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Clay_String text, float delaySeconds);
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 
@@ -34,7 +34,7 @@ typedef struct ClayWidgets__TooltipState {
     uint32_t lastFrame;
 } ClayWidgets__TooltipState;
 
-void ClayWidgets_TooltipEx(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Clay_String text, float delaySeconds) {
+void ClayWidgets_Tooltip(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Clay_String text, float delaySeconds) {
     if (!ctx || text.length <= 0 || !text.chars) {
         return;
     }
@@ -62,7 +62,7 @@ void ClayWidgets_TooltipEx(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Cl
         return;
     }
 
-    Clay_ElementId tooltipId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsTooltip"), anchorId.id);
+    Clay_ElementId tooltipId = ClayWidgets__ChildId(anchorId, CLAY_STRING("ClayWidgetsTooltip"), 0);
 
     CLAY(tooltipId, {
         .layout = {
@@ -98,10 +98,6 @@ void ClayWidgets_TooltipEx(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Cl
             .wrapMode = CLAY_TEXT_WRAP_NONE,
         });
     }
-}
-
-void ClayWidgets_Tooltip(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Clay_String text) {
-    ClayWidgets_TooltipEx(ctx, anchorId, text, CLAY_WIDGETS_TOOLTIP_DELAY);
 }
 
 #endif

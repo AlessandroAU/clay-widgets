@@ -218,7 +218,7 @@ static void TestTextAreaEditingAndNavigation(void) {
 // directions), and a disabled area is inert.
 static void TestTextAreaPointerAndScroll(void) {
     Clay_ElementId areaId = CLAY_ID("ScrollArea");
-    Clay_ElementId contentId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsTextAreaContent"), areaId.id);
+    Clay_ElementId contentId = ClayWidgets__ChildId(areaId, CLAY_STRING("ClayWidgetsTextAreaContent"), 0);
     char buffer[128] = "line0\nline1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9";
     const int32_t textLength = (int32_t)std::strlen(buffer);
     ClayWidgets_TextAreaOptions options = {};
@@ -298,7 +298,7 @@ static void TestTextAreaPointerAndScroll(void) {
 // and noWrap collapses it back to one horizontally-scrolling row.
 static void TestTextAreaSoftWrap(void) {
     Clay_ElementId areaId = CLAY_ID("WrapArea");
-    Clay_ElementId contentId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsTextAreaContent"), areaId.id);
+    Clay_ElementId contentId = ClayWidgets__ChildId(areaId, CLAY_STRING("ClayWidgetsTextAreaContent"), 0);
     // One hard line of 40 five-byte words ("wwww "), 200 chars = 1600px at
     // the fake font: far wider than the ~770px content, so it must wrap.
     char buffer[256];
@@ -362,10 +362,10 @@ static void TestTextAreaSoftWrap(void) {
 // scrollbar got CLAY_CLIP_TO_ATTACHED_PARENT.
 static void TestTextAreaOverlaysClippedToPanel(void) {
     Clay_ElementId panelId = CLAY_ID("ClipPanel");
-    Clay_ElementId panelContentId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsScrollPanelContent"), panelId.id);
+    Clay_ElementId panelContentId = ClayWidgets__ChildId(panelId, CLAY_STRING("ClayWidgetsScrollPanelContent"), 0);
     Clay_ElementId areaId = CLAY_ID("ClipArea");
-    Clay_ElementId areaContentId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsTextAreaContent"), areaId.id);
-    Clay_ElementId thumbId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsScrollBarThumb"), areaContentId.id);
+    Clay_ElementId areaContentId = ClayWidgets__ChildId(areaId, CLAY_STRING("ClayWidgetsTextAreaContent"), 0);
+    Clay_ElementId thumbId = ClayWidgets__ChildId(areaContentId, CLAY_STRING("ClayWidgetsScrollBarThumb"), 0);
     char buffer[128] = "l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9";
     ClayWidgets_ScrollPanelOptions panelOptions = {};
     panelOptions.width = CLAY_SIZING_FIXED(400);
@@ -378,7 +378,7 @@ static void TestTextAreaOverlaysClippedToPanel(void) {
             .layout = { .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIXED(60) } },
         }) {}
         ClayWidgets_TextArea(&ui, areaId, CLAY_STRING(""), buffer, (int32_t)sizeof(buffer), options);
-        ClayWidgets_EndScrollPanel(&ui, panelId);
+        ClayWidgets_EndScrollPanel(&ui);
     };
 
     Frame(MakeInput(), body);
@@ -462,8 +462,8 @@ static void TestEditorWheelRouting(void) {
             auto panel = CLAY_IDI("EditorWheelPanel", smooth * 3 + variant);
             auto editor = CLAY_IDI("EditorWheelField", smooth * 3 + variant);
             auto content = multiline
-                ? Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsTextAreaContent"), editor.id)
-                : Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsTextInputInner"), editor.id);
+                ? ClayWidgets__ChildId(editor, CLAY_STRING("ClayWidgetsTextAreaContent"), 0)
+                : ClayWidgets__ChildId(editor, CLAY_STRING("ClayWidgetsTextInputInner"), 0);
             char text[256] = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten";
             bool disabled = false;
             auto draw = [&] {
@@ -476,12 +476,12 @@ static void TestEditorWheelRouting(void) {
                     ClayWidgets_TextInput(&ui, editor, CLAY_STRING(""), text, sizeof(text), options);
                 }
                 CLAY_AUTO_ID({ .layout = { .sizing = { .height = CLAY_SIZING_FIXED(600) } } }) {}
-                ClayWidgets_EndScrollPanel(&ui, panel);
+                ClayWidgets_EndScrollPanel(&ui);
             };
             Frame(MakeInput(), draw); Frame(MakeInput(), draw);
             auto outer = Clay_GetScrollContainerData(ClayWidgets__ScrollPanelContentId(panel));
             auto inner = Clay_GetScrollContainerData(content);
-            auto hoverTarget = scrollbar ? Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsScrollBarThumb"), content.id) : content;
+            auto hoverTarget = scrollbar ? ClayWidgets__ChildId(content, CLAY_STRING("ClayWidgetsScrollBarThumb"), 0) : content;
             auto box = Clay_GetElementData(hoverTarget).boundingBox;
             auto wheel = MakeInput(); wheel.mouseX = box.x + 2; wheel.mouseY = box.y + 2; wheel.scrollY = -1;
             // Enter the field and scroll on the same frame, without a hover frame.
@@ -525,11 +525,11 @@ static void TestScrollbarWheelRouting(void) {
             auto draw = [&] {
                 ClayWidgets_BeginScrollPanel(&ui, panel, {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(160), 1, 1, 1});
                 CLAY_AUTO_ID({ .layout = { .sizing = { .height = CLAY_SIZING_FIXED(800) } } }) {}
-                ClayWidgets_EndScrollPanel(&ui, panel);
+                ClayWidgets_EndScrollPanel(&ui);
             };
             Frame(MakeInput(), draw); Frame(MakeInput(), draw); Frame(MakeInput(), draw);
             auto content = ClayWidgets__ScrollPanelContentId(panel);
-            auto target = Clay_GetElementIdWithIndex(thumb ? CLAY_STRING("ClayWidgetsScrollBarThumb") : CLAY_STRING("ClayWidgetsScrollBarTrack"), content.id);
+            auto target = ClayWidgets__ChildId(content, thumb ? CLAY_STRING("ClayWidgetsScrollBarThumb") : CLAY_STRING("ClayWidgetsScrollBarTrack"), 0);
             CHECK(Clay_GetElementData(target).found);
             auto box = Clay_GetElementData(target).boundingBox;
             auto wheel = MakeInput(); wheel.mouseX = box.x + box.width / 2;

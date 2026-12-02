@@ -36,13 +36,15 @@ bool ClayWidgets_ActionButton(ClayWidgets_Context *ctx, Clay_ElementId id, const
     ClayWidgets_ButtonOptions options) {
     if (!ctx || !action) return false;
     options.disabled = options.disabled || action->disabled || !action->invoke;
-    return ClayWidgets_ButtonEx(ctx, id, action->label, options) && ClayWidgets__InvokeAction(ctx, action);
+    return ClayWidgets_Button(ctx, id, action->label, options) && ClayWidgets__InvokeAction(ctx, action);
 }
 
 bool ClayWidgets_ActionMenuItem(ClayWidgets_Context *ctx, Clay_ElementId id, const ClayWidgets_Action *action) {
     if (!ctx || !action) return false;
-    return ClayWidgets__MenuRow(ctx, id, action->label, NULL, action->shortcut.label, action->disabled || !action->invoke)
-        && ClayWidgets__InvokeAction(ctx, action);
+    ClayWidgets_BeginDisabled(ctx, action->disabled || !action->invoke);
+    bool chosen = ClayWidgets__MenuRow(ctx, id, action->label, NULL, action->shortcut.label);
+    ClayWidgets_EndDisabled(ctx);
+    return chosen && ClayWidgets__InvokeAction(ctx, action);
 }
 
 bool ClayWidgets_ActionShortcut(ClayWidgets_Context *ctx, const ClayWidgets_Action *action) {

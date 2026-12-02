@@ -72,9 +72,10 @@ static const char *TestGetClipboard(void *userData) {
     return g_clipboard.c_str();
 }
 
-static void TestSetClipboard(const char *text, void *userData) {
+static bool TestSetClipboard(const char *text, void *userData) {
     (void)userData;
     g_clipboard = text;
+    return true;
 }
 
 static bool ErrorsContain(const char *needle) {
@@ -180,9 +181,9 @@ static void TestFocusTraversal(void) {
     Clay_ElementId b = CLAY_ID("FocusB");
     Clay_ElementId c = CLAY_ID("FocusC");
     auto body = [&]() {
-        ClayWidgets_Button(&ui, a, CLAY_STRING("A"));
-        ClayWidgets_Button(&ui, b, CLAY_STRING("B"));
-        ClayWidgets_Button(&ui, c, CLAY_STRING("C"));
+        ClayWidgets_Button(&ui, a, CLAY_STRING("A"), {});
+        ClayWidgets_Button(&ui, b, CLAY_STRING("B"), {});
+        ClayWidgets_Button(&ui, c, CLAY_STRING("C"), {});
     };
 
     Frame(MakeInput(), body); // register order
@@ -209,14 +210,14 @@ static void TestModalFocusTrap(void) {
     Clay_ElementId outside = CLAY_ID("TrapOutside");
     Clay_ElementId inside = CLAY_ID("TrapInside");
     Clay_ElementId modal = CLAY_ID("TrapModal");
-    Clay_ElementId modalClose = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsModalClose"), modal.id);
+    Clay_ElementId modalClose = ClayWidgets__ChildId(modal, CLAY_STRING("ClayWidgetsModalClose"), 0);
     bool open = false;
     bool outsideClicked = false;
     auto body = [&]() {
-        outsideClicked = ClayWidgets_Button(&ui, outside, CLAY_STRING("Outside"));
-        if (ClayWidgets_BeginModal(&ui, modal, CLAY_STRING("Dialog"), &open)) {
-            ClayWidgets_Button(&ui, inside, CLAY_STRING("Inside"));
-            ClayWidgets_EndModal(&ui, modal);
+        outsideClicked = ClayWidgets_Button(&ui, outside, CLAY_STRING("Outside"), {});
+        if (ClayWidgets_BeginModal(&ui, modal, CLAY_STRING("Dialog"), &open, {})) {
+            ClayWidgets_Button(&ui, inside, CLAY_STRING("Inside"), {});
+            ClayWidgets_EndModal(&ui);
         }
     };
 
@@ -263,7 +264,7 @@ static void TestButtonClickAndKeyboard(void) {
     Clay_ElementId buttonId = CLAY_ID("ClickButton");
     bool clicked = false;
     auto body = [&]() {
-        clicked = ClayWidgets_Button(&ui, buttonId, CLAY_STRING("Click"));
+        clicked = ClayWidgets_Button(&ui, buttonId, CLAY_STRING("Click"), {});
     };
 
     Frame(MakeInput(), body); // establish geometry
@@ -299,7 +300,7 @@ static void TestButtonClickAndKeyboard(void) {
     ClayWidgets_ButtonOptions disabledOptions = {};
     disabledOptions.disabled = true;
     auto disabledBody = [&]() {
-        disabledClicked = ClayWidgets_ButtonEx(&ui, disabledId, CLAY_STRING("Nope"), disabledOptions);
+        disabledClicked = ClayWidgets_Button(&ui, disabledId, CLAY_STRING("Nope"), disabledOptions);
     };
     ui.focusedId = 0;
     Frame(MakeInput(), disabledBody);
@@ -353,7 +354,7 @@ static void TestCheckboxToggle(void) {
     Clay_ElementId disabledId = CLAY_ID("DisabledCheckbox");
     bool disabledValue = false;
     auto disabledBody = [&]() {
-        ClayWidgets_CheckboxEx(&ui, disabledId, CLAY_STRING("Inert"), &disabledValue, true);
+        { ClayWidgets_BeginDisabled(&ui, true); ClayWidgets_Checkbox(&ui, disabledId, CLAY_STRING("Inert"), &disabledValue); ClayWidgets_EndDisabled(&ui); };
     };
     ui.focusedId = 0;
     Frame(MakeInput(), disabledBody);
@@ -462,8 +463,8 @@ static void TestSidebarTabs(void) {
         CLAY(CLAY_ID("SidebarColumn"), {
             .layout = { .sizing = { .width = CLAY_SIZING_FIXED(200) }, .layoutDirection = CLAY_TOP_TO_BOTTOM },
         }) {
-            ClayWidgets_TabEx(&ui, first, CLAY_STRING("First"), 0, &page, CLAY_WIDGETS_TAB_STYLE_SIDEBAR);
-            ClayWidgets_TabEx(&ui, second, CLAY_STRING("Second"), 1, &page, CLAY_WIDGETS_TAB_STYLE_SIDEBAR);
+            ClayWidgets_Tab(&ui, first, CLAY_STRING("First"), 0, &page, {CLAY_WIDGETS_TAB_STYLE_SIDEBAR});
+            ClayWidgets_Tab(&ui, second, CLAY_STRING("Second"), 1, &page, {CLAY_WIDGETS_TAB_STYLE_SIDEBAR});
         }
     };
     Frame(MakeInput(), body);
@@ -557,7 +558,7 @@ static void TestScratchOverflowReported(void) {
 static void TestFocusablesOverflowReported(void) {
     Frame(MakeInput(), [&]() {
         for (int32_t i = 0; i < CLAY_WIDGETS_MAX_FOCUSABLES + 2; ++i) {
-            ClayWidgets_Button(&ui, CLAY_IDI("ManyButtons", i), CLAY_STRING("B"));
+            ClayWidgets_Button(&ui, CLAY_IDI("ManyButtons", i), CLAY_STRING("B"), {});
         }
     });
     CHECK(g_errors.size() == 1);
@@ -573,7 +574,7 @@ static void TestTableColumnsOverflowReported(void) {
     }
     Frame(MakeInput(), [&]() {
         ClayWidgets_BeginTable(&ui, CLAY_ID("WideTable"), columns, 13);
-        ClayWidgets_EndTable(&ui, CLAY_ID("WideTable"));
+        ClayWidgets_EndTable(&ui);
     });
     CHECK(g_errors.size() == 1);
     CHECK(ErrorsContain("columns"));
@@ -641,8 +642,8 @@ static void TestStatePool(void) {
 // drag. Exercises the per-thumb drag state in the state pool.
 static void TestScrollBarThumbDrag(void) {
     Clay_ElementId panelId = CLAY_ID("DragPanel");
-    Clay_ElementId contentId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsScrollPanelContent"), panelId.id);
-    Clay_ElementId thumbId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsScrollBarThumb"), contentId.id);
+    Clay_ElementId contentId = ClayWidgets__ChildId(panelId, CLAY_STRING("ClayWidgetsScrollPanelContent"), 0);
+    Clay_ElementId thumbId = ClayWidgets__ChildId(contentId, CLAY_STRING("ClayWidgetsScrollBarThumb"), 0);
     ClayWidgets_ScrollPanelOptions options = {};
     options.width = CLAY_SIZING_FIXED(300);
     options.height = CLAY_SIZING_FIXED(200);
@@ -653,7 +654,7 @@ static void TestScrollBarThumbDrag(void) {
                 .layout = { .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIXED(24) } },
             }) {}
         }
-        ClayWidgets_EndScrollPanel(&ui, panelId);
+        ClayWidgets_EndScrollPanel(&ui);
     };
 
     Frame(MakeInput(), body);
@@ -693,11 +694,11 @@ static void TestScrollBarThumbDrag(void) {
 // anchor restarts the dwell timer. Exercises the per-anchor state pool timer.
 static void TestTooltipDwell(void) {
     Clay_ElementId anchorId = CLAY_ID("TipAnchor");
-    Clay_ElementId tooltipId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsTooltip"), anchorId.id);
+    Clay_ElementId tooltipId = ClayWidgets__ChildId(anchorId, CLAY_STRING("ClayWidgetsTooltip"), 0);
     const float delay = 0.03f; // ~2 frames at the test dt of 1/60
     auto body = [&]() {
-        ClayWidgets_Button(&ui, anchorId, CLAY_STRING("Hover me"));
-        ClayWidgets_TooltipEx(&ui, anchorId, CLAY_STRING("Tip"), delay);
+        ClayWidgets_Button(&ui, anchorId, CLAY_STRING("Hover me"), {});
+        ClayWidgets_Tooltip(&ui, anchorId, CLAY_STRING("Tip"), delay);
     };
 
     Frame(MakeInput(), body);
@@ -735,8 +736,8 @@ static void TestCursorHints(void) {
     Clay_ElementId inputId = CLAY_ID("CursorInput");
     Clay_ElementId sliderId = CLAY_ID("CursorSlider");
     Clay_ElementId areaId = CLAY_ID("CursorArea");
-    Clay_ElementId areaContentId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsTextAreaContent"), areaId.id);
-    Clay_ElementId thumbId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsScrollBarThumb"), areaContentId.id);
+    Clay_ElementId areaContentId = ClayWidgets__ChildId(areaId, CLAY_STRING("ClayWidgetsTextAreaContent"), 0);
+    Clay_ElementId thumbId = ClayWidgets__ChildId(areaContentId, CLAY_STRING("ClayWidgetsScrollBarThumb"), 0);
     char inputBuffer[16] = "x";
     char areaBuffer[64] = "l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7";
     float sliderValue = 5.0f;
@@ -749,8 +750,8 @@ static void TestCursorHints(void) {
     ClayWidgets_TextAreaOptions areaOptions = {};
     areaOptions.height = 3.0f * kFakeLineHeight; // overflows: scrollbar appears
     auto body = [&]() {
-        ClayWidgets_Button(&ui, buttonId, CLAY_STRING("Click"));
-        ClayWidgets_ButtonEx(&ui, disabledId, CLAY_STRING("Nope"), disabledOptions);
+        ClayWidgets_Button(&ui, buttonId, CLAY_STRING("Click"), {});
+        ClayWidgets_Button(&ui, disabledId, CLAY_STRING("Nope"), disabledOptions);
         ClayWidgets_TextInput(&ui, inputId, CLAY_STRING(""), inputBuffer, (int32_t)sizeof(inputBuffer), inputOptions);
         ClayWidgets_Slider(&ui, sliderId, &sliderValue, sliderOptions);
         ClayWidgets_TextArea(&ui, areaId, CLAY_STRING(""), areaBuffer, (int32_t)sizeof(areaBuffer), areaOptions);
@@ -861,8 +862,8 @@ static void TestComboKeyboardFlipAndScroll(void) {
         CLAY_STRING("Item16"), CLAY_STRING("Item17"), CLAY_STRING("Item18"), CLAY_STRING("Item19"),
     };
     Clay_ElementId comboId = CLAY_ID("FlipCombo");
-    Clay_ElementId triggerId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsComboTrigger"), comboId.id);
-    Clay_ElementId dropdownId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsComboDropdown"), comboId.id);
+    Clay_ElementId triggerId = ClayWidgets__ChildId(comboId, CLAY_STRING("ClayWidgetsComboTrigger"), 0);
+    Clay_ElementId dropdownId = ClayWidgets__ChildId(comboId, CLAY_STRING("ClayWidgetsComboDropdown"), 0);
     int32_t selected = 0;
     bool changed = false;
     // A grow spacer pushes the combo to the bottom edge of the 600px layout,
@@ -884,7 +885,7 @@ static void TestComboKeyboardFlipAndScroll(void) {
     // Click the trigger: press, then release opens the dropdown.
     Frame(PressAt(cx, cy), body);
     Clay_RenderCommandArray commands = Frame(ReleaseAt(cx, cy), body);
-    CHECK(ui.openComboId == comboId.id);
+    CHECK(ui.openPopupId == comboId.id);
 
     // The dropdown opened upward: its bottom edge meets the trigger's top.
     Clay_RenderCommand dropdownCommand = {};
@@ -913,7 +914,7 @@ static void TestComboKeyboardFlipAndScroll(void) {
     Frame(enter, body);
     CHECK(changed);
     CHECK(selected == 19);
-    CHECK(ui.openComboId == 0);
+    CHECK(ui.openPopupId == 0);
 }
 
 static void TestComboOwnership(void) {
@@ -936,16 +937,16 @@ static void TestComboOwnership(void) {
     CHECK(selected == 2 && filteredSelection == 0);
 
     Frame(enter, combos);
-    CHECK(ui.openComboId == first.id);
+    CHECK(ui.openPopupId == first.id);
     bool open = true;
     auto modal = [&] {
         Clay_ElementId dialog = CLAY_ID("AfterCombo");
-        if (ClayWidgets_BeginModal(&ui, dialog, CLAY_STRING("Dialog"), &open)) {
-            ClayWidgets_EndModal(&ui, dialog);
+        if (ClayWidgets_BeginModal(&ui, dialog, CLAY_STRING("Dialog"), &open, {})) {
+            ClayWidgets_EndModal(&ui);
         }
     };
     Frame(MakeInput(), modal);
-    CHECK(ui.openComboId == 0);
+    CHECK(ui.openPopupId == 0);
     ClayWidgets_Input escape = MakeInput(); escape.keyEscape = true;
     Frame(escape, modal);
     CHECK(!open);
@@ -957,7 +958,7 @@ static void TestComboOwnership(void) {
 // the clip offset at zero while the scrollbar thumb still moved.
 static void TestScrollPanelWheelMovesContent(void) {
     Clay_ElementId panelId = CLAY_ID("WheelPanel");
-    Clay_ElementId contentId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsScrollPanelContent"), panelId.id);
+    Clay_ElementId contentId = ClayWidgets__ChildId(panelId, CLAY_STRING("ClayWidgetsScrollPanelContent"), 0);
     Clay_ElementId firstRowId = CLAY_IDI("WheelRow", 0);
     ClayWidgets_ScrollPanelOptions options = {};
     options.width = CLAY_SIZING_FIXED(300);
@@ -969,7 +970,7 @@ static void TestScrollPanelWheelMovesContent(void) {
                 .layout = { .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIXED(24) } },
             }) {}
         }
-        ClayWidgets_EndScrollPanel(&ui, panelId);
+        ClayWidgets_EndScrollPanel(&ui);
     };
 
     Frame(MakeInput(), body);
@@ -1006,8 +1007,8 @@ static void TestFieldHeightsMatch(void) {
     int32_t selected = 0;
     Clay_ElementId inputId = CLAY_ID("HeightInput");
     Clay_ElementId comboId = CLAY_ID("HeightCombo");
-    Clay_ElementId fieldId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsTextInputField"), inputId.id);
-    Clay_ElementId triggerId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsComboTrigger"), comboId.id);
+    Clay_ElementId fieldId = ClayWidgets__ChildId(inputId, CLAY_STRING("ClayWidgetsTextInputField"), 0);
+    Clay_ElementId triggerId = ClayWidgets__ChildId(comboId, CLAY_STRING("ClayWidgetsComboTrigger"), 0);
 
     Frame(MakeInput(), [&]() {
         ClayWidgets_TextInputOptions options = {};
@@ -1026,7 +1027,7 @@ static void TestFieldHeightsMatch(void) {
 // requirement), and clicking the toggle flips the bound value.
 static void TestToggleTrackAndClick(void) {
     Clay_ElementId toggleId = CLAY_ID("StableToggle");
-    Clay_ElementId trackId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsToggleTrack"), toggleId.id);
+    Clay_ElementId trackId = ClayWidgets__ChildId(toggleId, CLAY_STRING("ClayWidgetsToggleTrack"), 0);
     bool value = false;
     auto body = [&]() {
         ClayWidgets_Toggle(&ui, toggleId, CLAY_STRING("Toggle"), &value);
@@ -1046,7 +1047,7 @@ static void TestToggleTrackAndClick(void) {
     // Disabled toggles are inert.
     bool disabledValue = false;
     auto disabledBody = [&]() {
-        ClayWidgets_ToggleEx(&ui, CLAY_ID("InertToggle"), CLAY_STRING("Inert"), &disabledValue, true);
+        { ClayWidgets_BeginDisabled(&ui, true); ClayWidgets_Toggle(&ui, CLAY_ID("InertToggle"), CLAY_STRING("Inert"), &disabledValue); ClayWidgets_EndDisabled(&ui); };
     };
     Frame(MakeInput(), disabledBody);
     Clay_ElementData inertData = Clay_GetElementData(CLAY_ID("InertToggle"));
@@ -1076,7 +1077,7 @@ static void TestDangerColorUnified(void) {
     ClayWidgets_ButtonOptions options = {};
     options.variant = CLAY_WIDGETS_BUTTON_DANGER;
     auto body = [&]() {
-        ClayWidgets_ButtonEx(&ui, buttonId, CLAY_STRING("Delete"), options);
+        ClayWidgets_Button(&ui, buttonId, CLAY_STRING("Delete"), options);
     };
     Frame(MakeInput(), body);
     Clay_RenderCommandArray commands = Frame(MakeInput(), body);
@@ -1106,7 +1107,7 @@ static void TestBeveledEdgesAndShadows(void) {
     };
 
     Clay_ElementId buttonId = CLAY_ID("BevelButton");
-    auto button = [&]() { ClayWidgets_Button(&ui, buttonId, CLAY_STRING("OK")); };
+    auto button = [&]() { ClayWidgets_Button(&ui, buttonId, CLAY_STRING("OK"), {}); };
 
     // Flat theme: the button's fill, and nothing else under its id.
     Frame(MakeInput(), button);
@@ -1187,7 +1188,7 @@ static void TestRoundedCornersClipChildren(void) {
             // Both selected, so both actually paint a fill to inspect.
             ClayWidgets_TableRow(&ui, firstRowId, cells, 2, 0, true);
             ClayWidgets_TableRow(&ui, lastRowId, cells, 2, 1, true);
-            ClayWidgets_EndTable(&ui, tableId);
+            ClayWidgets_EndTable(&ui);
         }
     };
     Frame(MakeInput(), body);
@@ -1277,7 +1278,9 @@ static void TestInvisiblePointerCapture(void) {
     bool disabled = false, visible = true, clicked = false;
     auto draw = [&]() {
         if (!visible) return;
-        clicked = ClayWidgets__InteractButton(&ui, id, disabled, id).clicked;
+        ClayWidgets_BeginDisabled(&ui, disabled);
+        clicked = ClayWidgets__InteractButton(&ui, id, id).clicked;
+        ClayWidgets_EndDisabled(&ui);
         CLAY(id, { .layout = { .sizing = { .width = CLAY_SIZING_FIXED(80), .height = CLAY_SIZING_FIXED(30) } } }) {}
     };
     Frame(MakeInput(), draw);
@@ -1300,6 +1303,7 @@ struct TestCase {
 #include "test-improvements.h"
 #include "test-composite-controls.h"
 #include "test-number-input.h"
+#include "test-shared-behaviors.h"
 
 int main(void) {
     uint32_t clayMemorySize = Clay_MinMemorySize();
@@ -1313,6 +1317,12 @@ int main(void) {
     Clay_SetMeasureTextFunction(FakeMeasureText, nullptr);
 
     const TestCase tests[] = {
+        { "disabled scope", TestDisabledScope },
+        { "press-captured clicks", TestPressCapturedClicks },
+        { "single open popup", TestSinglePopup },
+        { "index navigation", TestIndexNavigation },
+        { "argument-free End calls", TestArgumentFreeEnds },
+        { "eased scalars in the state pool", TestEasedScalarsInStatePool },
         { "interactive virtual table cells", TestCustomTableCells },
         { "keyboard tree view and semantics", TestKeyboardTreeView },
         { "shared actions and editor shortcuts", TestSharedActions },

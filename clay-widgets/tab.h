@@ -22,53 +22,45 @@ typedef enum ClayWidgets_TabStyle {
 // optionValue per tab and a shared selectedValue pointer. Returns true on the
 // frame the tab becomes selected.
 //
-// ClayWidgets_Tab draws a standalone pill (good for a top navigation bar).
-// ClayWidgets_TabEx lets you pick CLAY_WIDGETS_TAB_STYLE_ATTACHED, which is
-// meant to sit in the header row of a framed "tab plane" (see the demo): lay
-// several out in a horizontal strip directly above a bordered content body and
-// switch the body on *selectedValue. CLAY_WIDGETS_TAB_STYLE_SIDEBAR stacks the
-// same way vertically, as a page list beside the content.
+// Zero-initialized options draw a standalone pill (good for a top navigation
+// bar). CLAY_WIDGETS_TAB_STYLE_ATTACHED is meant to sit in the header row of a
+// framed "tab plane" (see the demo): lay several out in a horizontal strip
+// directly above a bordered content body and switch the body on
+// *selectedValue. CLAY_WIDGETS_TAB_STYLE_SIDEBAR stacks the same way
+// vertically, as a page list beside the content.
+typedef struct ClayWidgets_TabOptions {
+    ClayWidgets_TabStyle style;
+} ClayWidgets_TabOptions;
+
 bool ClayWidgets_Tab(
     ClayWidgets_Context *ctx,
     Clay_ElementId id,
     Clay_String text,
     int32_t optionValue,
-    int32_t *selectedValue
-);
-
-bool ClayWidgets_TabEx(
-    ClayWidgets_Context *ctx,
-    Clay_ElementId id,
-    Clay_String text,
-    int32_t optionValue,
     int32_t *selectedValue,
-    ClayWidgets_TabStyle style
+    ClayWidgets_TabOptions options
 );
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 
-bool ClayWidgets_TabEx(
+bool ClayWidgets_Tab(
     ClayWidgets_Context *ctx,
     Clay_ElementId id,
     Clay_String text,
     int32_t optionValue,
     int32_t *selectedValue,
-    ClayWidgets_TabStyle style
+    ClayWidgets_TabOptions options
 ) {
     if (!ctx || !selectedValue) {
         return false;
     }
+    ClayWidgets_TabStyle style = options.style;
 
     bool selected = (*selectedValue == optionValue);
-    bool over = Clay_PointerOver(id);
-    if (over) {
-        ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
-    }
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, over);
-    bool clicked = ClayWidgets__ConsumeClick(ctx, over);
-    if (!clicked && ClayWidgets__ActivateFocused(ctx, id)) {
-        clicked = true;
-    }
+    ClayWidgets__Interaction interaction = ClayWidgets__InteractButton(ctx, id, id);
+    bool over = interaction.over;
+    bool focused = interaction.focused;
+    bool clicked = interaction.clicked;
 
     bool changed = clicked && !selected;
     if (clicked) {
@@ -118,12 +110,7 @@ bool ClayWidgets_TabEx(
                 .backgroundColor = selected ? ctx->theme.accentColor : transparent,
                 .cornerRadius = CLAY_CORNER_RADIUS(1.5f),
             }) {}
-            CLAY_TEXT(text, {
-                .textColor = ctx->theme.textColor,
-                .fontId = ctx->theme.fontBody,
-                .fontSize = ctx->theme.fontSizeBody,
-                .wrapMode = CLAY_TEXT_WRAP_NONE,
-            });
+            ClayWidgets__TextLine(ctx, text, ctx->theme.textColor);
         }
         return changed;
     }
@@ -175,11 +162,11 @@ bool ClayWidgets_TabEx(
         return changed;
     }
 
-    Clay_Color background = ctx->theme.surfaceAltColor;
+    ClayWidgets__RowColors colors = { ctx->theme.surfaceAltColor, ctx->theme.textColor };
     if (selected) {
-        background = beveled ? ctx->theme.pressedColor : ctx->theme.accentColor;
+        colors = ClayWidgets__ToggledColors(ctx);
     } else if (over) {
-        background = ctx->theme.hoverColor;
+        colors.background = ctx->theme.hoverColor;
     }
     if (beveled && selected) {
         ClayWidgets_SetEdge(ctx, id, CLAY_WIDGETS_EDGE_SUNKEN);
@@ -198,13 +185,13 @@ bool ClayWidgets_TabEx(
             .padding = { .left = ctx->theme.spacing.lg, .right = ctx->theme.spacing.lg, .top = ctx->theme.spacing.sm, .bottom = ctx->theme.spacing.sm },
             .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
         },
-        .backgroundColor = background,
+        .backgroundColor = colors.background,
         .cornerRadius = CLAY_CORNER_RADIUS((float)ctx->theme.radiusMd),
         .border = ClayWidgets__Border(ctx, borderColor),
         .transition = ClayWidgets__ColorTransition(ctx),
     }) {
         CLAY_TEXT(text, {
-            .textColor = (selected && !beveled) ? ctx->theme.surfaceColor : ctx->theme.textColor,
+            .textColor = colors.text,
             .fontId = ctx->theme.fontBody,
             .fontSize = ctx->theme.fontSizeBody,
             .textAlignment = CLAY_TEXT_ALIGN_CENTER,
@@ -212,16 +199,6 @@ bool ClayWidgets_TabEx(
     }
 
     return changed;
-}
-
-bool ClayWidgets_Tab(
-    ClayWidgets_Context *ctx,
-    Clay_ElementId id,
-    Clay_String text,
-    int32_t optionValue,
-    int32_t *selectedValue
-) {
-    return ClayWidgets_TabEx(ctx, id, text, optionValue, selectedValue, CLAY_WIDGETS_TAB_STYLE_PILL);
 }
 
 #endif

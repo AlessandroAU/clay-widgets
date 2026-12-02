@@ -25,9 +25,9 @@ bool ClayWidgets_Slider(
     if (!ctx || !value) {
         return false;
     }
-    options.disabled = options.disabled || ctx->disabledDepth > 0;
-    if (options.disabled && ctx->activeId == id.id) ctx->activeId = 0;
-
+    ClayWidgets_BeginDisabled(ctx, options.disabled);
+    bool disabled = ctx->disabledDepth > 0;
+    if (disabled && ctx->activeId == id.id) ctx->activeId = 0;
 
     float minValue = options.minValue;
     float maxValue = options.maxValue;
@@ -40,15 +40,15 @@ bool ClayWidgets_Slider(
     }
 
     float clamped = ClayWidgets__Clamp(*value, minValue, maxValue);
-    bool over = options.disabled ? false : Clay_PointerOver(id);
+    bool over = ClayWidgets__Hovered(ctx, id);
     // Keep the pointer cursor for the whole drag, even when the pointer
     // wanders off the track mid-drag.
     if (over || ctx->activeId == id.id) {
         ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
     }
-    bool focused = options.disabled ? false : ClayWidgets__RegisterFocusable(ctx, id, over);
+    bool focused = ClayWidgets__RegisterFocusable(ctx, id, over);
 
-    if (!options.disabled) {
+    if (!disabled) {
         if (ctx->input.pointerPressed && over) {
             ClayWidgets__CapturePointer(ctx, id.id);
         }
@@ -95,10 +95,13 @@ bool ClayWidgets_Slider(
     float t = denominator > 0.0f ? (clamped - minValue) / denominator : 0.0f;
     t = ClayWidgets__Clamp(t, 0.0f, 1.0f);
 
-    Clay_Color fillColor = ClayWidgets__MixColor(ctx->theme.accentMutedColor, ctx->theme.accentColor, t);
-    if (options.disabled) {
-        fillColor = ClayWidgets__MixColor(fillColor, ctx->theme.surfaceColor, ctx->theme.disabledMix);
+    // Disabled, both ends of the ramp flatten toward the surface: the scope has
+    // already muted the accent, so only the low end is mixed here.
+    Clay_Color lowColor = ctx->theme.accentMutedColor;
+    if (disabled) {
+        lowColor = ClayWidgets__MixColor(lowColor, ctx->theme.surfaceColor, ctx->theme.disabledMix);
     }
+    Clay_Color fillColor = ClayWidgets__MixColor(lowColor, ctx->theme.accentColor, t);
 
     // Sunken track, like the channel a classic trackbar slides in.
     ClayWidgets_SetEdge(ctx, id, CLAY_WIDGETS_EDGE_SUNKEN);
@@ -113,7 +116,7 @@ bool ClayWidgets_Slider(
     CLAY(id, {
         .layout = {
             .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIXED(options.showThumb ? 24.f : 18.f) },
-            .padding = CLAY_PADDING_ALL((uint16_t)(ClayWidgets__IsBeveled(ctx) ? 2 : 1)),
+            .padding = CLAY_PADDING_ALL(ClayWidgets__EdgeInset(ctx)),
             .childAlignment = { .x = CLAY_ALIGN_X_LEFT, .y = CLAY_ALIGN_Y_CENTER },
         },
         .backgroundColor = options.showThumb ? clear : ctx->theme.surfaceAltColor,
@@ -152,7 +155,7 @@ bool ClayWidgets_Slider(
                 CLAY_AUTO_ID({ .layout = { .sizing = { .width = CLAY_SIZING_PERCENT(t), .height = CLAY_SIZING_FIXED(16) } } }) {}
                 CLAY_AUTO_ID({
                     .layout = { .sizing = { .width = CLAY_SIZING_FIXED(16), .height = CLAY_SIZING_FIXED(16) } },
-                    .backgroundColor = options.disabled ? fillColor : ctx->theme.accentColor,
+                    .backgroundColor = disabled ? fillColor : ctx->theme.accentColor,
                     .cornerRadius = CLAY_CORNER_RADIUS(8),
                 }) {}
             }
@@ -205,7 +208,7 @@ bool ClayWidgets_Slider(
                 },
             }) {
                 CLAY_TEXT(valueText, {
-                    .textColor = options.disabled ? ctx->theme.textMutedColor : ctx->theme.textColor,
+                    .textColor = ctx->theme.textColor,
                     .fontId = ctx->theme.fontBody,
                     .fontSize = ctx->theme.fontSizeSmall,
                     .wrapMode = CLAY_TEXT_WRAP_NONE,
@@ -216,7 +219,8 @@ bool ClayWidgets_Slider(
 
     bool changed = clamped != *value;
     *value = clamped;
-    ClayWidgets__Describe(ctx,id,CLAY_WIDGETS_ROLE_SLIDER,CLAY_STRING(""),false,options.disabled);
+    ClayWidgets__Describe(ctx, id, CLAY_WIDGETS_ROLE_SLIDER, CLAY_STRING(""), false, false);
+    ClayWidgets_EndDisabled(ctx);
     return changed;
 }
 
