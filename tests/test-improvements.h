@@ -92,6 +92,11 @@ static void TestEditorFeatures() {
     ui.focusedId=area.id;auto areaBody=[&]{ClayWidgets_TextArea(&ui,area,CLAY_STRING("Notes"),multiline,sizeof(multiline),areaOptions);};
     Frame(MakeInput(),areaBody);Frame(submit,areaBody);CHECK(!strcmp(multiline,"a\nb\n") && !result.submitted);
     Frame(undo,areaBody);CHECK(!strcmp(multiline,"a\nb"));
+    auto selectLeft = MakeInput(); selectLeft.shiftDown = true; selectLeft.keyLeft = true;
+    Frame(selectLeft, areaBody);
+    Frame(type, areaBody);
+    Frame(undo, areaBody);
+    CHECK(!strcmp(multiline, "a\nb") && ui.textCursor == 2 && ui.textSelectionAnchor == 3);
     submit.controlDown=true;Frame(submit,areaBody);CHECK(result.submitted && !strcmp(multiline,"a\nb"));
     areaOptions.readOnly=true;Frame(type,areaBody);CHECK(!strcmp(multiline,"a\nb"));
 }

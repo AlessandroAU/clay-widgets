@@ -94,37 +94,15 @@ static Color MixOverlay(Color base, Color overlay) {
 }
 
 static void AppendUtf8FromCodepoint(char *buffer, int &length, int maxLength, int codepoint) {
-    int bytes = codepoint <= 0x7F ? 1 : codepoint <= 0x7FF ? 2 : codepoint <= 0xFFFF ? 3 : 4;
-    if (!buffer || length < 0 || codepoint < 0 || codepoint > 0x10FFFF
-        || (codepoint >= 0xD800 && codepoint <= 0xDFFF) || maxLength - length < bytes) {
-        return;
-    }
+    if (!buffer || length < 0 || length > maxLength || codepoint < 0 || codepoint > 0x10FFFF
+        || (codepoint >= 0xD800 && codepoint <= 0xDFFF)) return;
 
-    auto pushByte = [&](unsigned char b) {
-        if (length < maxLength) {
-            buffer[length++] = static_cast<char>(b);
-        }
-    };
-
-    if (codepoint <= 0x7F) {
-        pushByte(static_cast<unsigned char>(codepoint));
-        return;
+    int bytes;
+    const char *encoded = CodepointToUTF8(codepoint, &bytes);
+    if (bytes <= maxLength - length) {
+        std::memcpy(buffer + length, encoded, bytes);
+        length += bytes;
     }
-    if (codepoint <= 0x7FF) {
-        pushByte(static_cast<unsigned char>(0xC0 | ((codepoint >> 6) & 0x1F)));
-        pushByte(static_cast<unsigned char>(0x80 | (codepoint & 0x3F)));
-        return;
-    }
-    if (codepoint <= 0xFFFF) {
-        pushByte(static_cast<unsigned char>(0xE0 | ((codepoint >> 12) & 0x0F)));
-        pushByte(static_cast<unsigned char>(0x80 | ((codepoint >> 6) & 0x3F)));
-        pushByte(static_cast<unsigned char>(0x80 | (codepoint & 0x3F)));
-        return;
-    }
-    pushByte(static_cast<unsigned char>(0xF0 | ((codepoint >> 18) & 0x07)));
-    pushByte(static_cast<unsigned char>(0x80 | ((codepoint >> 12) & 0x3F)));
-    pushByte(static_cast<unsigned char>(0x80 | ((codepoint >> 6) & 0x3F)));
-    pushByte(static_cast<unsigned char>(0x80 | (codepoint & 0x3F)));
 }
 
 // A raylib Font bakes every glyph into one texture at a single pixel size; then
@@ -201,37 +179,29 @@ static int FontCache_PixelSize(const FontCache &cache, float logicalSize) {
     return px < 1 ? 1 : px;
 }
 
-// Returns the atlas baked at pixelSize, baking and caching it on first use.
-// Never returns null: falls back to the default font if no app font was
-// supplied or a bake fails.
-static Font *FontCache_Get(FontCache &cache, int pixelSize, uint16_t fontId = 0) {
+// A null face selects the app's embedded font and its own atlas cache.
+static Font *FontCache_Atlas(FontCache &cache, int pixelSize, FontFace *face = nullptr) {
+    auto &atlases = face ? face->atlases : cache.atlases;
     const int gammaKey = FontCache_GammaKey(cache);
-    for (auto &face : cache.faces) if (face.id == fontId) {
-        for (auto &atlas : face.atlases) {
-            if (atlas.pixelSize == pixelSize && atlas.gammaKey == gammaKey) return &atlas.font;
-        }
-        Font font = ClayWidgets_BakeFont(face.data, face.size, pixelSize, face.codepoints.data(),
-            (int)face.codepoints.size(), cache.textGamma, face.faceIndex);
-        if (!font.texture.id) return &cache.fallback;
-        SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
-        face.atlases.push_back(BakedAtlas{pixelSize, gammaKey, font});
-        return &face.atlases.back().font;
+    for (auto &atlas : atlases) {
+        if (atlas.pixelSize == pixelSize && atlas.gammaKey == gammaKey) return &atlas.font;
     }
-    if (!cache.haveEmbedded || !cache.ttfData || cache.ttfSize <= 0) {
-        return &cache.fallback;
+    Font font = face
+        ? ClayWidgets_BakeFont(face->data, face->size, pixelSize, face->codepoints.data(),
+            (int)face->codepoints.size(), cache.textGamma, face->faceIndex)
+        : ClayWidgets_BakeFont(cache.ttfData, cache.ttfSize, pixelSize, nullptr, 0, cache.textGamma);
+    if (!font.texture.id) return &cache.fallback;
+    SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
+    atlases.push_back(BakedAtlas{pixelSize, gammaKey, font});
+    return &atlases.back().font;
+}
+
+static Font *FontCache_Get(FontCache &cache, int pixelSize, uint16_t fontId = 0) {
+    for (auto &face : cache.faces) {
+        if (face.id == fontId) return FontCache_Atlas(cache, pixelSize, &face);
     }
-    for (auto &entry : cache.atlases) {
-        if (entry.pixelSize == pixelSize && entry.gammaKey == gammaKey) {
-            return &entry.font;
-        }
-    }
-    Font baked = ClayWidgets_BakeFont(cache.ttfData, cache.ttfSize, pixelSize, nullptr, 0, cache.textGamma);
-    if (baked.texture.id == 0) {
-        return &cache.fallback;
-    }
-    SetTextureFilter(baked.texture, TEXTURE_FILTER_BILINEAR);
-    cache.atlases.push_back(BakedAtlas{pixelSize, gammaKey, baked});
-    return &cache.atlases.back().font;
+    if (!cache.haveEmbedded || !cache.ttfData || cache.ttfSize <= 0) return &cache.fallback;
+    return FontCache_Atlas(cache, pixelSize);
 }
 
 static void FontCache_Unload(FontCache &cache) {
@@ -296,16 +266,9 @@ static Clay_Dimensions MeasureTextRaylib(Clay_StringSlice text, Clay_TextElement
     float fontSize = static_cast<float>(config->fontSize);
     if (cache) return FontCache_Text(*cache, config->fontId, text.chars, text.length, fontSize,
         (float)config->letterSpacing, {0,0}, WHITE, false);
-    Font font = cache ? *FontCache_Get(*cache, FontCache_PixelSize(*cache, fontSize))
-                      : GetFontDefault();
-
-    float spacing = static_cast<float>(config->letterSpacing);
-    Vector2 measured = MeasureTextEx(font, TerminateSlice(text.chars, text.length), fontSize, spacing);
-
-    Clay_Dimensions out = {};
-    out.width = measured.x;
-    out.height = measured.y;
-    return out;
+    Vector2 measured = MeasureTextEx(GetFontDefault(), TerminateSlice(text.chars, text.length),
+        fontSize, (float)config->letterSpacing);
+    return {measured.x, measured.y};
 }
 
 static void HandleClayError(Clay_ErrorData errorData) {

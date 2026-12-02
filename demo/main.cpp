@@ -54,6 +54,7 @@ bool SetClipboardTextForWidgets(const char *text, void *) {
 // Demo state plus one file per screen.
 #include "demo/demo-state.h"
 #include "demo/chrome.h"
+#include "demo/window.h"
 #include "demo/screens/dashboard.h"
 #include "demo/screens/tasks.h"
 #include "demo/screens/gallery.h"
@@ -128,10 +129,13 @@ int main(int argc, char **argv) {
         shotFrames = 1;
     }
 
-    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_HIGHDPI | FLAG_WINDOW_RESIZABLE);
+    unsigned int windowFlags = FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_HIGHDPI | FLAG_WINDOW_RESIZABLE;
+#ifndef __EMSCRIPTEN__
+    windowFlags |= FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_TRANSPARENT;
+#endif
+    SetConfigFlags(windowFlags);
     InitWindow(screenWidth, screenHeight, "clay-widgets demo");
     SetExitKey(KEY_NULL); // Escape belongs to the focused widget or dialog.
-    SetTargetFPS(60);
 
     // If the platform/GL context could not be created (e.g. no display, a locked
     // or disconnected session), bail before touching the GPU so we exit cleanly
@@ -167,21 +171,11 @@ int main(int argc, char **argv) {
     constexpr uint16_t classicRegular = 1, classicBold = 2;
     FontCache_Register(fontCache, classicRegular, kClassicRegular, kClassicRegularSize);
     FontCache_Register(fontCache, classicBold, kClassicBold, kClassicBoldSize);
-    {
-        // Probe once at the body size: fail loudly (and fall back to the default
-        // font) if the embedded bytes are bad, and warm the most-used size. The
-        // other sizes bake lazily on first use.
-        int probeSize = FontCache_PixelSize(fontCache, 16.0f);
-        Font probe = ClayWidgets_BakeFont(kEmbeddedRobotoTTF, static_cast<int>(kEmbeddedRobotoTTFSize), probeSize,
-            nullptr, 0, fontCache.textGamma);
-        if (probe.texture.id != 0) {
-            SetTextureFilter(probe.texture, TEXTURE_FILTER_BILINEAR);
-            fontCache.haveEmbedded = true;
-            // Keyed by the curve it was baked with, like every lazily baked atlas.
-            fontCache.atlases.push_back(BakedAtlas{probeSize, FontCache_GammaKey(fontCache), probe});
-        } else {
-            TraceLog(LOG_WARNING, "Failed to decode embedded font. Using default font.");
-        }
+    // Warm the body-size atlas and disable further embedded bakes if the probe fails.
+    int probeSize = FontCache_PixelSize(fontCache, 16.0f);
+    fontCache.haveEmbedded = FontCache_Atlas(fontCache, probeSize) != &fontCache.fallback;
+    if (!fontCache.haveEmbedded) {
+        TraceLog(LOG_WARNING, "Failed to decode embedded font. Using default font.");
     }
 
     // Procedurally generated white glyph textures used to demonstrate the image
@@ -257,7 +251,7 @@ int main(int argc, char **argv) {
     }
     int shotFrameCounter = 0;
 
-    bool webQuit = false;
+    bool quit = false;
     auto frameStep = [&]() {
         float dt = GetFrameTime();
 
@@ -393,7 +387,7 @@ int main(int argc, char **argv) {
             },
             .backgroundColor = ui.theme.surfaceColor,
         }) {
-            DrawHeader(ui, demo, compactLayout);
+            DrawHeader(ui, demo, compactLayout, quit);
             DrawMenuBar(ui, demo);
             DrawNavBar(ui, demo);
 
@@ -440,24 +434,32 @@ int main(int argc, char **argv) {
 
         // Reflect the hovered widget's cursor hint: hand over click targets,
         // I-beam over editable text, arrow otherwise.
+        int cursor = MOUSE_CURSOR_DEFAULT;
         switch (ClayWidgets_GetCursor(&ui)) {
-            case CLAY_WIDGETS_CURSOR_POINTER: SetMouseCursor(MOUSE_CURSOR_POINTING_HAND); break;
-            case CLAY_WIDGETS_CURSOR_TEXT:    SetMouseCursor(MOUSE_CURSOR_IBEAM); break;
-            case CLAY_WIDGETS_CURSOR_RESIZE_X: SetMouseCursor(MOUSE_CURSOR_RESIZE_EW); break;
-            case CLAY_WIDGETS_CURSOR_RESIZE_Y: SetMouseCursor(MOUSE_CURSOR_RESIZE_NS); break;
-            case CLAY_WIDGETS_CURSOR_RESIZE_XY: SetMouseCursor(MOUSE_CURSOR_RESIZE_NWSE); break;
-            default:                          SetMouseCursor(MOUSE_CURSOR_DEFAULT); break;
+            case CLAY_WIDGETS_CURSOR_POINTER: cursor = MOUSE_CURSOR_POINTING_HAND; break;
+            case CLAY_WIDGETS_CURSOR_TEXT: cursor = MOUSE_CURSOR_IBEAM; break;
+            case CLAY_WIDGETS_CURSOR_RESIZE_X: cursor = MOUSE_CURSOR_RESIZE_EW; break;
+            case CLAY_WIDGETS_CURSOR_RESIZE_Y: cursor = MOUSE_CURSOR_RESIZE_NS; break;
+            case CLAY_WIDGETS_CURSOR_RESIZE_XY: cursor = MOUSE_CURSOR_RESIZE_NWSE; break;
+            default: break;
         }
+#ifndef __EMSCRIPTEN__
+        if (!shotPath) cursor = UpdateWindowFrame(ui, cursor);
+#endif
+        SetMouseCursor(cursor);
 
         BeginDrawing();
         ClearBackground(Color{18, 20, 25, 255});
         RenderClayCommands(commands, fontCache);
+#ifndef __EMSCRIPTEN__
+        RoundWindowCorners(GetWindowScaleDPI().x);
+#endif
         EndDrawing();
 
         if (shotPath) {
             if (++shotFrameCounter >= shotFrames) {
                 TakeScreenshot(shotPath);
-                webQuit = true;
+                quit = true;
                 return;
             }
         }
@@ -469,8 +471,26 @@ int main(int argc, char **argv) {
     g_webFrame = frameStep;
     emscripten_set_main_loop(ClayWidgets_WebFrame, 0, 1);
 #else
-    while (!WindowShouldClose() && !webQuit) {
+    double nextMonitorCheck = 0.0;
+    double frameInterval = 0.0;
+    double nextFrame = GetTime();
+    while (!WindowShouldClose() && !quit) {
+        // Displays can change refresh rate or the window can move between them.
+        double now = GetTime();
+        if (now >= nextMonitorCheck) {
+            int refreshRate = GetMonitorRefreshRate(GetCurrentMonitor());
+            frameInterval = refreshRate > 0 ? 1.0 / refreshRate : 0.0;
+            nextMonitorCheck = now + 0.5;
+        }
         frameStep();
+        // Keep a running deadline so time spent waiting for a buffer swap or
+        // waking from sleep doesn't accumulate. Drop missed frames after a stall.
+        if (frameInterval > 0.0) {
+            nextFrame += frameInterval;
+            now = GetTime();
+            if (nextFrame > now) WaitTime(nextFrame - now);
+            else if (now - nextFrame >= frameInterval) nextFrame = now;
+        }
     }
 #endif
 

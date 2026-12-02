@@ -438,6 +438,8 @@ bool ClayWidgets_TextArea(
         ? options.height
         : lineHeight * 5.0f + (float)(ctx->theme.spacing.sm * 2);
 
+    bool needsImeCaret = focused && !options.readOnly && ClayWidgets__NeedsImeCaret(ctx);
+    Clay_Vector2 caret = {0};
     ClayWidgets_SetEdge(ctx, fieldId, CLAY_WIDGETS_EDGE_SUNKEN);
 
     CLAY(id, {
@@ -493,7 +495,6 @@ bool ClayWidgets_TextArea(
                 ClayWidgets__SelectionRange(ctx, &selStart, &selEnd);
             }
             bool showCaret = focused && ((int32_t)(ctx->caretBlinkTime * 2.0f) % 2 == 0);
-            const int16_t overlayZ = ClayWidgets__OverlayZ(ctx, 1);
 
             // A floating overlay is scissored to a single clip rectangle in
             // Clay - the content clip's box - so an enclosing scroll panel's
@@ -522,7 +523,7 @@ bool ClayWidgets_TextArea(
                     bool lastRowOfLine = rowEnd >= lineEnd;
                     // A caret at a wrap break belongs to the following row;
                     // one at the hard line end belongs to the line's last row.
-                    bool caretOnRow = showCaret
+                    bool caretOnRow = (showCaret || needsImeCaret)
                         && ctx->textCursor >= rowStart
                         && (ctx->textCursor < rowEnd || (lastRowOfLine && ctx->textCursor == rowEnd));
 
@@ -554,27 +555,8 @@ bool ClayWidgets_TextArea(
                             float fromX = ClayWidgets__MeasureWidth(ctx, buffer + rowStart, from - rowStart);
                             float toX = ClayWidgets__MeasureWidth(ctx, buffer + rowStart, to - rowStart);
                             if (toX > fromX) {
-                                CLAY_AUTO_ID({
-                                    .layout = {
-                                        .sizing = {
-                                            .width = CLAY_SIZING_FIXED(toX - fromX),
-                                            .height = CLAY_SIZING_FIXED(overlayHeight),
-                                        },
-                                    },
-                                    .backgroundColor = ctx->theme.accentMutedColor,
-                                    .cornerRadius = CLAY_CORNER_RADIUS(3),
-                                    .floating = {
-                                        .offset = { fromX, overlayTop },
-                                        .zIndex = overlayZ,
-                                        .attachPoints = {
-                                            .element = CLAY_ATTACH_POINT_LEFT_TOP,
-                                            .parent = CLAY_ATTACH_POINT_LEFT_TOP,
-                                        },
-                                        .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
-                                        .attachTo = CLAY_ATTACH_TO_PARENT,
-                                        .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT,
-                                    },
-                                }) {}
+                                ClayWidgets__EditOverlay(ctx, fromX, overlayTop, toX - fromX,
+                                    overlayHeight, ctx->theme.accentMutedColor, 3);
                             }
                         }
 
@@ -598,28 +580,13 @@ bool ClayWidgets_TextArea(
                             });
                         }
 
-                        if (caretOnRow && overlayVisible) {
-                            float caretX = ClayWidgets__MeasureWidth(ctx, buffer + rowStart, ctx->textCursor - rowStart);
-                            CLAY_AUTO_ID({
-                                .layout = {
-                                    .sizing = {
-                                        .width = CLAY_SIZING_FIXED(1),
-                                        .height = CLAY_SIZING_FIXED(overlayHeight),
-                                    },
-                                },
-                                .backgroundColor = ctx->theme.textColor,
-                                .floating = {
-                                    .offset = { caretX, overlayTop },
-                                    .zIndex = overlayZ,
-                                    .attachPoints = {
-                                        .element = CLAY_ATTACH_POINT_LEFT_TOP,
-                                        .parent = CLAY_ATTACH_POINT_LEFT_TOP,
-                                    },
-                                    .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
-                                    .attachTo = CLAY_ATTACH_TO_PARENT,
-                                    .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT,
-                                },
-                            }) {}
+                        if (caretOnRow) {
+                            caret.x = ClayWidgets__MeasureWidth(ctx, buffer + rowStart, ctx->textCursor - rowStart);
+                            caret.y = (float)globalRow * lineHeight;
+                            if (showCaret && overlayVisible) {
+                                ClayWidgets__EditOverlay(ctx, caret.x, overlayTop, 1,
+                                    overlayHeight, ctx->theme.textColor, 0);
+                            }
                         }
                     }
 
@@ -648,13 +615,12 @@ bool ClayWidgets_TextArea(
     semantic.value = CLAY__INIT(Clay_String) { .length = length, .chars = buffer };
     semantic.readOnly = options.readOnly;
     ClayWidgets_Semantic(ctx, semantic);
-    if (focused && !options.readOnly) {
-        int32_t rowStart = 0;
-        int32_t row = ClayWidgets__RowIndexForOffset(ctx,buffer,length,ctx->textCursor,wrapWidth,&rowStart);
-        float x = ClayWidgets__MeasureWidth(ctx,buffer+rowStart,ctx->textCursor-rowStart);
-        float y = row * lineHeight;
-        if (scrollData.found && scrollData.scrollPosition) { x += scrollData.scrollPosition->x; y += scrollData.scrollPosition->y; }
-        ClayWidgets__Composition(ctx,contentId,x,y,lineHeight);
+    if (needsImeCaret) {
+        if (scrollData.found && scrollData.scrollPosition) {
+            caret.x += scrollData.scrollPosition->x;
+            caret.y += scrollData.scrollPosition->y;
+        }
+        ClayWidgets__Composition(ctx, contentId, caret.x, caret.y, lineHeight);
     }
     ClayWidgets_EndDisabled(ctx);
     return changed;

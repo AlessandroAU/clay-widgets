@@ -118,6 +118,11 @@ bool ClayWidgets_TextInput(
         textOffsetY = 0.0f;
     }
 
+    bool showCaret = focused && ((int32_t)(ctx->caretBlinkTime * 2.0f) % 2 == 0);
+    bool needsImeCaret = focused && !options.readOnly && ClayWidgets__NeedsImeCaret(ctx);
+    float caretX = (showCaret || needsImeCaret)
+        ? ClayWidgets__MeasureWidth(ctx, buffer, ctx->textCursor) - textScrollX : 0.0f;
+
     Clay_String displayText;
     if (length > 0) {
         displayText = CLAY__INIT(Clay_String) { .length = length, .chars = buffer };
@@ -179,7 +184,6 @@ bool ClayWidgets_TextInput(
                 // before, and thus hidden behind, an enclosing panel's opaque
                 // background. Their x offset subtracts textScrollX by hand because
                 // floating children don't inherit the clip's childOffset.
-                const int16_t overlayZ = ClayWidgets__OverlayZ(ctx, 1);
                 if (focused && ClayWidgets__HasSelection(ctx) && length > 0) {
                     int32_t selStart = 0;
                     int32_t selEnd = 0;
@@ -188,27 +192,8 @@ bool ClayWidgets_TextInput(
                     float endX = ClayWidgets__MeasureWidth(ctx, buffer, selEnd);
                     float selWidth = endX - startX;
                     if (selWidth > 0.0f) {
-                        CLAY_AUTO_ID({
-                            .layout = {
-                                .sizing = {
-                                    .width = CLAY_SIZING_FIXED(selWidth),
-                                    .height = CLAY_SIZING_FIXED(textHeight),
-                                },
-                            },
-                            .backgroundColor = ctx->theme.accentMutedColor,
-                            .cornerRadius = CLAY_CORNER_RADIUS(3),
-                            .floating = {
-                                .offset = { startX - textScrollX, textOffsetY },
-                                .zIndex = overlayZ,
-                                .attachPoints = {
-                                    .element = CLAY_ATTACH_POINT_LEFT_TOP,
-                                    .parent = CLAY_ATTACH_POINT_LEFT_TOP,
-                                },
-                                .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
-                                .attachTo = CLAY_ATTACH_TO_PARENT,
-                                .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT,
-                            },
-                        }) {}
+                        ClayWidgets__EditOverlay(ctx, startX - textScrollX, textOffsetY,
+                            selWidth, textHeight, ctx->theme.accentMutedColor, 3);
                     }
                 }
 
@@ -219,43 +204,20 @@ bool ClayWidgets_TextInput(
                     .wrapMode = CLAY_TEXT_WRAP_NONE,
                 });
 
-                if (focused && ((int32_t)(ctx->caretBlinkTime * 2.0f) % 2 == 0)) {
-                    float caretX = ClayWidgets__MeasureWidth(ctx, buffer, ctx->textCursor);
-                    CLAY_AUTO_ID({
-                        .layout = {
-                            .sizing = {
-                                .width = CLAY_SIZING_FIXED(1),
-                                .height = CLAY_SIZING_FIXED(textHeight),
-                            },
-                        },
-                        .backgroundColor = ctx->theme.textColor,
-                        .floating = {
-                            .offset = { caretX - textScrollX, textOffsetY },
-                            .zIndex = overlayZ,
-                            .attachPoints = {
-                                .element = CLAY_ATTACH_POINT_LEFT_TOP,
-                                .parent = CLAY_ATTACH_POINT_LEFT_TOP,
-                            },
-                            .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
-                            .attachTo = CLAY_ATTACH_TO_PARENT,
-                            .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT,
-                        },
-                    }) {}
+                if (showCaret) {
+                    ClayWidgets__EditOverlay(ctx, caretX, textOffsetY, 1, textHeight, ctx->theme.textColor, 0);
                 }
             }
         }
     }
-
-    (void)textOffsetY;
 
     ClayWidgets_SemanticNode semantic = {0};
     semantic.id = id; semantic.role = CLAY_WIDGETS_ROLE_TEXT_FIELD; semantic.label = label;
     semantic.value = CLAY__INIT(Clay_String) { .length = length, .chars = buffer };
     semantic.readOnly = options.readOnly;
     ClayWidgets_Semantic(ctx, semantic);
-    if (focused && !options.readOnly) {
-        float caretX = ClayWidgets__MeasureWidth(ctx,buffer,ctx->textCursor) - textScrollX;
-        ClayWidgets__Composition(ctx,innerId,caretX,textOffsetY,textHeight);
+    if (needsImeCaret) {
+        ClayWidgets__Composition(ctx, innerId, caretX, textOffsetY, textHeight);
     }
     ClayWidgets_EndDisabled(ctx);
     return changed;

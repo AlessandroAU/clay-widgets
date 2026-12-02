@@ -41,7 +41,6 @@ static ClayWidgets__EditTransaction ClayWidgets__BeginEdit(ClayWidgets_Context *
     ClayWidgets__EditTransaction tx = {0};
     ctx->shortcutsBlocked = true; // The focused editor owns this frame's keystrokes.
     tx.input = ctx->input; tx.cursor = ctx->textCursor; tx.anchor = ctx->textSelectionAnchor;
-    if (result) memset(result, 0, sizeof(*result));
     ctx->clipboardFailed = false;
     if (validate && !readOnly) {
         tx.before = (char *)malloc((size_t)*length + 1);
@@ -54,8 +53,11 @@ static ClayWidgets__EditTransaction ClayWidgets__BeginEdit(ClayWidgets_Context *
             || strcmp(history->entries[history->position].text, buffer)) {
             history->id = id.id; history->count = 1; history->position = 0;
             ClayWidgets__StoreSnapshot(&history->entries[0], ctx, buffer);
+        } else {
+            ClayWidgets_TextSnapshot *current = &history->entries[history->position];
+            current->cursor = ctx->textCursor;
+            current->anchor = ctx->textSelectionAnchor;
         }
-        ClayWidgets__StoreSnapshot(&history->entries[history->position], ctx, buffer);
         tx.historyPosition = history->position;
         if (!readOnly && ctx->input.compositionLength <= 0 && (ctx->input.keyUndo || ctx->input.keyRedo)) {
             int32_t pos = history->position + (ctx->input.keyUndo ? -1 : 1);
@@ -317,6 +319,28 @@ static bool ClayWidgets__EditChangeKeys(ClayWidgets_Context *ctx, char *buffer, 
         changed = true;
     }
     return changed;
+}
+
+// Selection and caret rectangles float above the text and follow its parent's clip.
+static void ClayWidgets__EditOverlay(ClayWidgets_Context *ctx, float x, float y,
+    float width, float height, Clay_Color color, float radius) {
+    CLAY_AUTO_ID({
+        .layout = { .sizing = { .width = CLAY_SIZING_FIXED(width), .height = CLAY_SIZING_FIXED(height) } },
+        .backgroundColor = color,
+        .cornerRadius = CLAY_CORNER_RADIUS(radius),
+        .floating = {
+            .offset = { x, y },
+            .zIndex = ClayWidgets__OverlayZ(ctx, 1),
+            .attachPoints = { .element = CLAY_ATTACH_POINT_LEFT_TOP, .parent = CLAY_ATTACH_POINT_LEFT_TOP },
+            .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH,
+            .attachTo = CLAY_ATTACH_TO_PARENT,
+            .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT,
+        },
+    }) {}
+}
+
+static bool ClayWidgets__NeedsImeCaret(const ClayWidgets_Context *ctx) {
+    return ctx->ime || (ctx->input.compositionUtf8 && ctx->input.compositionLength > 0);
 }
 
 static void ClayWidgets__Composition(ClayWidgets_Context *ctx, Clay_ElementId anchor, float x, float y, float height) {

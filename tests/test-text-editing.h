@@ -332,6 +332,17 @@ static void TestTextAreaSoftWrap(void) {
     CHECK(rowTwoStart % 5 == 0);
     Frame(ReleaseAt(px, py), body);
 
+    // The IME still follows the wrapped caret during the hidden half of its blink.
+    Clay_BoundingBox imeCaret = {};
+    ClayWidgets_SetImeFunction(&ui, [](Clay_BoundingBox caret, const char *, int32_t, int32_t, void *data) {
+        *static_cast<Clay_BoundingBox *>(data) = caret;
+    }, &imeCaret);
+    ui.caretBlinkTime = 0.6f;
+    Frame(MakeInput(), body);
+    CHECK(imeCaret.x == contentData.boundingBox.x);
+    CHECK(imeCaret.y == contentData.boundingBox.y + kFakeLineHeight);
+    ClayWidgets_SetImeFunction(&ui, nullptr, nullptr);
+
     // Up/Down move between visual rows of the SAME hard line (there is no
     // '\n' anywhere in the buffer).
     ClayWidgets_Input up = MakeInput();

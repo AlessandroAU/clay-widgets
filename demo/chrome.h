@@ -6,7 +6,51 @@
 
 namespace {
 
-static void DrawHeader(ClayWidgets_Context &ui, DemoState &s, bool compactLayout) {
+#ifndef __EMSCRIPTEN__
+static void DrawWindowControls(ClayWidgets_Context &ui, bool &quit) {
+    const bool classic = ClayWidgets__IsBeveled(&ui);
+    const bool maximized = IsWindowMaximized();
+    const Clay_String labels[] = {CLAY_STRING("Minimize"), maximized ? CLAY_STRING("Restore") : CLAY_STRING("Maximize"), CLAY_STRING("Close")};
+    CLAY(CLAY_ID("WindowControls"), { .layout = { .childGap = (uint16_t)(classic ? 2 : 3) } }) {
+        for (int i = 0; i < 3; ++i) {
+            Clay_ElementId id = CLAY_IDI("WindowButton", i);
+            auto button = ClayWidgets__InteractButton(&ui, id, id);
+            Clay_Color fill = button.active ? ui.theme.pressedColor : button.over ? ui.theme.hoverColor :
+                classic ? ui.theme.surfaceAltColor : ui.theme.surfaceColor;
+            if (i == 2 && button.over) fill = ui.theme.dangerColor;
+            Clay_Color ink = i == 2 && button.over ? ui.theme.onAccentColor : ui.theme.textColor;
+            ClayWidgets_SetEdge(&ui, id, button.active ? CLAY_WIDGETS_EDGE_SUNKEN : CLAY_WIDGETS_EDGE_RAISED);
+            if (button.focused) ClayWidgets__FocusRect(&ui, id);
+            CLAY(id, {
+                .layout = {
+                    .sizing = { .width = CLAY_SIZING_FIXED(classic ? 20.f : 32.f), .height = CLAY_SIZING_FIXED(classic ? 18.f : 30.f) },
+                    .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
+                },
+                .backgroundColor = fill, .cornerRadius = CLAY_CORNER_RADIUS((float)ui.theme.radiusSm),
+                .border = ClayWidgets__Border(&ui, button.focused ? ui.theme.focusRingColor : fill),
+            }) {
+                if (i == 2) ClayWidgets__TextLine(&ui, CLAY_STRING("\xC3\x97"), ink);
+                else {
+                    CLAY_AUTO_ID({
+                        .layout = { .sizing = { .width = CLAY_SIZING_FIXED(10), .height = CLAY_SIZING_FIXED(i == 0 ? 2.f : 9.f) } },
+                        .border = { .color = ink, .width = {1, 1, (uint16_t)(i == 1 && maximized ? 3 : 1), 1, 0} },
+                    }) {}
+                }
+            }
+            ClayWidgets__Describe(&ui, id, CLAY_WIDGETS_ROLE_BUTTON, labels[i], false, false);
+            ClayWidgets_Tooltip(&ui, id, labels[i], CLAY_WIDGETS_TOOLTIP_DELAY);
+            if (button.clicked) {
+                if (i == 0) MinimizeWindow();
+                else if (i == 2) quit = true;
+                else if (maximized) RestoreWindow();
+                else MaximizeWindow();
+            }
+        }
+    }
+}
+#endif
+
+static void DrawHeader(ClayWidgets_Context &ui, DemoState &s, bool compactLayout, [[maybe_unused]] bool &quit) {
     if (s.themePreset == CLAY_WIDGETS_THEME_PRESET_WIN95) {
         CLAY(CLAY_ID("Header"), {
             .layout = {
@@ -20,6 +64,10 @@ static void DrawHeader(ClayWidgets_Context &ui, DemoState &s, bool compactLayout
                 .textColor = ui.theme.onAccentColor,
                 .fontId = ui.theme.fontHeading, .fontSize = ui.theme.fontSizeBody,
             });
+#ifndef __EMSCRIPTEN__
+            CLAY_AUTO_ID({ .layout = { .sizing = { .width = CLAY_SIZING_GROW(0) } } }) {}
+            DrawWindowControls(ui, quit);
+#endif
         }
         return;
     }
@@ -51,6 +99,9 @@ static void DrawHeader(ClayWidgets_Context &ui, DemoState &s, bool compactLayout
             s.themePreset = themeIndex + 1;
             ClayWidgets_Tooltip(&ui, CLAY_ID("HeaderThemeSeg"), CLAY_STRING("Restyle every widget instantly"), CLAY_WIDGETS_TOOLTIP_DELAY);
         }
+#ifndef __EMSCRIPTEN__
+        DrawWindowControls(ui, quit);
+#endif
     }
 }
 

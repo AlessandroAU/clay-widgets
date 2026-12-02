@@ -2,6 +2,10 @@
 
 Widget layer built on top of Clay with a raylib demo application.
 
+The desktop demo opens in a rounded, borderless window. Drag the header to move
+it, drag an edge or corner to resize, or use the header buttons to minimize,
+maximize, restore, and close.
+
 **[Try the live demo in your browser](https://alessandroau.github.io/clay-widgets/)** -
 the same demo app, compiled to WebAssembly and deployed from `main` on every push.
 

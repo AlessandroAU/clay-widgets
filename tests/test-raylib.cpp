@@ -18,6 +18,9 @@ int main() {
     int ascii[]={32,63,65}; int extended[]={32,63,65,0xE9};
     int failures=0,checks=0;
     auto check=[&](bool condition,const char *name){++checks;if(!condition){++failures;std::printf("FAIL: %s\n",name);}};
+    Font *embedded = FontCache_Atlas(cache, 16);
+    check(embedded != &cache.fallback && FontCache_Get(cache, 16, 99) == embedded,
+        "unknown font ID reuses the warmed embedded atlas");
     check(FontCache_Register(cache,1,kEmbeddedRobotoTTF,(int)kEmbeddedRobotoTTFSize,ascii,3),"register ASCII face");
     check(FontCache_Register(cache,2,kEmbeddedRobotoTTF,(int)kEmbeddedRobotoTTFSize,extended,4),"register extended fallback");
     Font primary=*FontCache_Get(cache,16,1),fallback=*FontCache_Get(cache,16,2);
