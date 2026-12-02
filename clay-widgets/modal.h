@@ -58,6 +58,7 @@ bool ClayWidgets_BeginModalEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_
     if (!ctx || !open || !*open) {
         return false;
     }
+    ctx->shortcutsBlocked = true;
 
     Clay_ElementId scrimId = ClayWidgets__ModalScrimId(id);
     Clay_ElementId dialogId = ClayWidgets__ModalDialogId(id);

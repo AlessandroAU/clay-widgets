@@ -221,6 +221,7 @@ struct DemoState {
     bool treeSrcOpen = true;
     bool treeWidgetsOpen = true;
     bool treeAssetsOpen = false;
+    uint32_t treeCurrentId = 0;
     int32_t miniTab = 0;
 
     // Settings
@@ -433,6 +434,22 @@ static void RequestDeleteTask(DemoState &s, int32_t index) {
     }
     s.deleteTarget = (index >= 0 && index < s.taskCount) ? index : s.selectedTask;
     s.showDeleteModal = true;
+}
+
+struct DemoTaskTarget {
+    DemoState &state;
+    int32_t index;
+};
+
+static ClayWidgets_Action DeleteTaskAction(DemoTaskTarget &target) {
+    ClayWidgets_Shortcut shortcut = {};
+    if (target.state.activeView == kViewTasks) shortcut = {KEY_DELETE, CLAY_STRING("Delete")};
+    return {CLAY_STRING("Delete Task..."), shortcut,
+        target.index < 0 || target.index >= target.state.taskCount,
+        [](void *data) {
+            auto &task = *static_cast<DemoTaskTarget *>(data);
+            RequestDeleteTask(task.state, task.index);
+        }, &target};
 }
 
 } // namespace

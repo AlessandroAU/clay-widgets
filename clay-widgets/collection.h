@@ -16,6 +16,8 @@ bool ClayWidgets_SearchableCombo(ClayWidgets_Context *ctx, Clay_ElementId id, Cl
     const Clay_String *items, int32_t count, int32_t *selected, char *query, int32_t queryCapacity);
 
 typedef Clay_String (*ClayWidgets_TableCellFunction)(int32_t row, int32_t column, void *userData);
+typedef void (*ClayWidgets_DrawTableCellFunction)(ClayWidgets_Context *ctx, Clay_ElementId contentId,
+    int32_t record, int32_t column, void *userData);
 typedef int (*ClayWidgets_TableCompareFunction)(int32_t rowA, int32_t rowB, int32_t column, void *userData);
 typedef struct ClayWidgets_TableState {
     float widths[12]; // zero = initialize from column sizing; grow columns share spare space
@@ -36,6 +38,13 @@ bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
     const ClayWidgets_TableColumn *columns, int32_t columnCount, int32_t rowCount,
     ClayWidgets_TableCellFunction cell, ClayWidgets_TableCompareFunction compare, void *userData,
     int32_t *order, bool *selection, ClayWidgets_TableState *state, ClayWidgets_TableOptions options);
+// drawCells has columnCount entries. A null entry uses the text callback.
+// Each custom cell receives a stable child ID and owns clicks within its bounds.
+bool ClayWidgets_DataTableEx(ClayWidgets_Context *ctx, Clay_ElementId id,
+    const ClayWidgets_TableColumn *columns, int32_t columnCount, int32_t rowCount,
+    ClayWidgets_TableCellFunction cell, ClayWidgets_TableCompareFunction compare, void *userData,
+    int32_t *order, bool *selection, ClayWidgets_TableState *state, ClayWidgets_TableOptions options,
+    const ClayWidgets_DrawTableCellFunction *drawCells);
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 static void ClayWidgets__Spacer(float height) {
@@ -193,7 +202,19 @@ bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
     const ClayWidgets_TableColumn *columns, int32_t columnCount, int32_t rowCount,
     ClayWidgets_TableCellFunction cell, ClayWidgets_TableCompareFunction compare, void *data,
     int32_t *order, bool *selection, ClayWidgets_TableState *state, ClayWidgets_TableOptions options) {
-    if (!ctx || !columns || columnCount <= 0 || columnCount > 12 || rowCount < 0 || !cell || !state || (rowCount && !order)) return false;
+    return ClayWidgets_DataTableEx(ctx, id, columns, columnCount, rowCount, cell, compare, data,
+        order, selection, state, options, NULL);
+}
+
+bool ClayWidgets_DataTableEx(ClayWidgets_Context *ctx, Clay_ElementId id,
+    const ClayWidgets_TableColumn *columns, int32_t columnCount, int32_t rowCount,
+    ClayWidgets_TableCellFunction cell, ClayWidgets_TableCompareFunction compare, void *data,
+    int32_t *order, bool *selection, ClayWidgets_TableState *state, ClayWidgets_TableOptions options,
+    const ClayWidgets_DrawTableCellFunction *drawCells) {
+    if (!ctx || !columns || columnCount <= 0 || columnCount > 12 || rowCount < 0 || !state || (rowCount && !order)) return false;
+    if (!cell) {
+        for (int32_t col = 0; col < columnCount; ++col) if (!drawCells || !drawCells[col]) return false;
+    }
     state->sortChanged = state->selectionChanged = state->widthChanged = false;
     bool disabled = options.disabled || ctx->disabledDepth > 0;
     bool focused = !disabled && ClayWidgets__RegisterFocusable(ctx, id, Clay_PointerOver(id));
@@ -327,7 +348,13 @@ bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
         int32_t record=order[v];
         if (record<0 || record>=rowCount) continue;
         Clay_ElementId row = ClayWidgets__ChildId(id, CLAY_STRING("DataRow"),record);
-        if (!disabled && ClayWidgets__ConsumeClick(ctx,Clay_PointerOver(row))) ClayWidgets__TableSelect(ctx,v,rowCount,order,selection,state);
+        bool rowClick = !disabled && ctx->input.pointerReleased && !ctx->releasedActiveId && Clay_PointerOver(row);
+        // Custom cells own their hit area, including editors that place the caret
+        // on press and never consume a release. Plain cells still select the row.
+        for (int32_t col = 0; drawCells && rowClick && col < columnCount; ++col) {
+            if (drawCells[col] && Clay_PointerOver(ClayWidgets__ChildId(row, CLAY_STRING("DataCell"), col))) rowClick = false;
+        }
+        if (ClayWidgets__ConsumeClick(ctx, rowClick)) ClayWidgets__TableSelect(ctx,v,rowCount,order,selection,state);
         // Only the row against the frame's bottom edge can paint into its
         // corners, and only while the content reaches that far.
         Clay_CornerRadius rowRadius = CLAY__INIT(Clay_CornerRadius) CLAY__DEFAULT_STRUCT;
@@ -344,8 +371,14 @@ bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
                     .padding = { .left = ctx->theme.spacing.sm, .right = ctx->theme.spacing.sm }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
                     .clip = { .horizontal = true },
                     .border = { .color = ctx->theme.borderColor, .width = { .right = 1 } } }) {
-                    CLAY_TEXT(cell(record,col,data), { .textColor = disabled ? ctx->theme.textMutedColor : ctx->theme.textColor,
-                        .fontId = ctx->theme.fontBody, .fontSize = ctx->theme.fontSizeBody, .wrapMode = CLAY_TEXT_WRAP_NONE });
+                    if (drawCells && drawCells[col]) {
+                        bool pushDisabled = options.disabled && !ctx->disabledDepth && ClayWidgets_BeginDisabled(ctx);
+                        drawCells[col](ctx, ClayWidgets__ChildId(cellId, CLAY_STRING("Content"), 0), record, col, data);
+                        if (pushDisabled) ClayWidgets_EndDisabled(ctx);
+                    } else {
+                        CLAY_TEXT(cell(record,col,data), { .textColor = disabled ? ctx->theme.textMutedColor : ctx->theme.textColor,
+                            .fontId = ctx->theme.fontBody, .fontSize = ctx->theme.fontSizeBody, .wrapMode = CLAY_TEXT_WRAP_NONE });
+                    }
                 }
             }
         }

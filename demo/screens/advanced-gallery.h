@@ -3,18 +3,22 @@
 #include <string>
 #include <vector>
 namespace {
-static Clay_String AdvancedItem(int32_t row, void *data) {
-    const auto &items = *static_cast<std::vector<std::string> *>(data);
-    return ClayStringFromCString(items[row].c_str());
-}
+struct GalleryTask { std::string title; bool done; };
 static Clay_String AdvancedCell(int32_t row, int32_t column, void *data) {
-    return column == 0 ? AdvancedItem(row,data) : (row%2 ? CLAY_STRING("Ready") : CLAY_STRING("Queued"));
+    const auto &tasks = *static_cast<std::vector<GalleryTask> *>(data);
+    return column == 0 ? ClayStringFromCString(tasks[row].title.c_str()) : (row%2 ? CLAY_STRING("Ready") : CLAY_STRING("Queued"));
 }
-static int AdvancedCompare(int32_t a,int32_t b,int32_t column,void *) {
+static void DrawTaskDone(ClayWidgets_Context *ui, Clay_ElementId id, int32_t row, int32_t, void *data) {
+    auto &tasks = *static_cast<std::vector<GalleryTask> *>(data);
+    ClayWidgets_Checkbox(ui, id, CLAY_STRING("Done"), &tasks[row].done);
+}
+static int AdvancedCompare(int32_t a,int32_t b,int32_t column,void *data) {
+    const auto &tasks = *static_cast<std::vector<GalleryTask> *>(data);
+    if (column == 2) return (int)tasks[a].done - (int)tasks[b].done;
     return column == 0 ? a-b : (a%2)-(b%2);
 }
 static void DrawAdvancedGallery(ClayWidgets_Context &ui) {
-    static std::vector<std::string> items;
+    static std::vector<GalleryTask> items;
     static int32_t order[10000]; static bool selection[10000];
     static ClayWidgets_TableState table={};
     static ClayWidgets_TextHistory history={};
@@ -26,7 +30,7 @@ static void DrawAdvancedGallery(ClayWidgets_Context &ui) {
     static Clay_Dimensions panelSize={260,90};
     if(items.empty()) {
         items.reserve(10000);
-        for(int i=0;i<10000;++i) {items.push_back("Record "+std::to_string(i));order[i]=i;}
+        for(int i=0;i<10000;++i) {items.push_back({"Task "+std::to_string(i), false});order[i]=i;}
     }
     ClayWidgets_BeginCard(&ui,CLAY_ID("AdvancedGalleryCard"),CLAY_STRING("Editors & data"));
     ClayWidgets_EditResult edit={};
@@ -53,10 +57,13 @@ static void DrawAdvancedGallery(ClayWidgets_Context &ui) {
         .sizing = { .width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_FIT(0) },
         .childGap = ui.theme.spacing.sm, .layoutDirection = CLAY_TOP_TO_BOTTOM,
     } }) {
-        ClayWidgets_Label(&ui,CLAY_STRING("Records"));
+        ClayWidgets_Label(&ui,CLAY_STRING("Tasks"));
         MutedLabel(ui,CLAY_STRING("10,000 rows. Click a header to sort; drag a divider to resize."));
-        ClayWidgets_TableColumn columns[]={{CLAY_STRING("Record"),CLAY_SIZING_GROW(0)},{CLAY_STRING("Status"),CLAY_SIZING_FIXED(110)}};
-        ClayWidgets_DataTable(&ui,CLAY_ID("AdvancedTable"),columns,2,10000,AdvancedCell,AdvancedCompare,&items,order,selection,&table,{140,28,60,false});
+        ClayWidgets_TableColumn columns[]={{CLAY_STRING("Task"),CLAY_SIZING_GROW(0)},
+            {CLAY_STRING("Status"),CLAY_SIZING_FIXED(110)}, {CLAY_STRING("Done"),CLAY_SIZING_FIXED(100)}};
+        ClayWidgets_DrawTableCellFunction renderers[] = {nullptr, nullptr, DrawTaskDone};
+        ClayWidgets_DataTableEx(&ui,CLAY_ID("AdvancedTable"),columns,3,10000,AdvancedCell,AdvancedCompare,&items,
+            order,selection,&table,{140,28,60,false},renderers);
         MutedLabel(ui,CLAY_STRING("Shift selects a range; Ctrl toggles individual rows."));
     }
     ClayWidgets_Label(&ui,CLAY_STRING("Drag the split divider or focus it and use arrows"));

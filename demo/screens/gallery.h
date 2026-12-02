@@ -161,26 +161,23 @@ static void DrawGalleryView(ClayWidgets_Context &ui, DemoState &s, DemoIcons &ic
             ClayWidgets_BeginCard(&ui, CLAY_ID("DataCard"), CLAY_STRING("Data display"));
             {
                 ClayWidgets_Label(&ui, CLAY_STRING("Tree view"));
-                if (ClayWidgets_TreeNode(&ui, CLAY_ID("TreeSrc"), CLAY_STRING("src"), 0, &s.treeSrcOpen)) {
-                    if (ClayWidgets_TreeLeaf(&ui, CLAY_ID("TreeMain"), CLAY_STRING("main.cpp"), 1)) {
-                        SetStatus(s, "Tree: main.cpp");
-                    }
-                    if (ClayWidgets_TreeNode(&ui, CLAY_ID("TreeWidgets"), CLAY_STRING("clay-widgets"), 1, &s.treeWidgetsOpen)) {
-                        if (ClayWidgets_TreeLeaf(&ui, CLAY_ID("TreeButtonH"), CLAY_STRING("button.h"), 2)) {
-                            SetStatus(s, "Tree: button.h");
-                        }
-                        if (ClayWidgets_TreeLeaf(&ui, CLAY_ID("TreeListRowH"), CLAY_STRING("list-row.h"), 2)) {
-                            SetStatus(s, "Tree: list-row.h");
-                        }
-                        if (ClayWidgets_TreeLeaf(&ui, CLAY_ID("TreeWidgetsH"), CLAY_STRING("widgets.h"), 2)) {
-                            SetStatus(s, "Tree: widgets.h");
-                        }
-                    }
-                }
-                if (ClayWidgets_TreeNode(&ui, CLAY_ID("TreeAssets"), CLAY_STRING("assets"), 0, &s.treeAssetsOpen)) {
-                    if (ClayWidgets_TreeLeaf(&ui, CLAY_ID("TreeFont"), CLAY_STRING("Roboto-Regular.ttf"), 1)) {
-                        SetStatus(s, "Tree: Roboto-Regular.ttf");
-                    }
+                const ClayWidgets_TreeItem headers[] = {
+                    {CLAY_ID("TreeButtonH"), CLAY_STRING("button.h")},
+                    {CLAY_ID("TreeListRowH"), CLAY_STRING("list-row.h")},
+                    {CLAY_ID("TreeWidgetsH"), CLAY_STRING("widgets.h")},
+                };
+                const ClayWidgets_TreeItem sources[] = {
+                    {CLAY_ID("TreeMain"), CLAY_STRING("main.cpp")},
+                    {CLAY_ID("TreeWidgets"), CLAY_STRING("clay-widgets"), headers, 3, &s.treeWidgetsOpen},
+                };
+                const ClayWidgets_TreeItem assets[] = {{CLAY_ID("TreeFont"), CLAY_STRING("Roboto-Regular.ttf")}};
+                const ClayWidgets_TreeItem roots[] = {
+                    {CLAY_ID("TreeSrc"), CLAY_STRING("src"), sources, 2, &s.treeSrcOpen},
+                    {CLAY_ID("TreeAssets"), CLAY_STRING("assets"), assets, 1, &s.treeAssetsOpen},
+                };
+                if (auto *item = ClayWidgets_TreeView(&ui, CLAY_ID("GalleryTree"), CLAY_STRING("Project files"),
+                        roots, 2, &s.treeCurrentId)) {
+                    SetStatus(s, "Tree: %.*s", (int)item->label.length, item->label.chars);
                 }
 
                 ClayWidgets_Separator(&ui);

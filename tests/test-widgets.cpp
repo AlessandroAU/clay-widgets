@@ -1298,6 +1298,7 @@ struct TestCase {
 };
 
 #include "test-improvements.h"
+#include "test-composite-controls.h"
 #include "test-number-input.h"
 
 int main(void) {
@@ -1312,6 +1313,9 @@ int main(void) {
     Clay_SetMeasureTextFunction(FakeMeasureText, nullptr);
 
     const TestCase tests[] = {
+        { "interactive virtual table cells", TestCustomTableCells },
+        { "keyboard tree view and semantics", TestKeyboardTreeView },
+        { "shared actions and editor shortcuts", TestSharedActions },
         { "scrollbar wheel routing", TestScrollbarWheelRouting },
         { "editor wheel routing", TestEditorWheelRouting },
         { "numeric input", TestNumberInput },

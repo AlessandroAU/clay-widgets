@@ -83,12 +83,12 @@ The tree separates three things: the renderer-agnostic **widget library**, the
 - Modal dialog (dimming scrim, bounded scrolling body, configurable dismissal)
 - Card / group box (titled bordered container)
 - Collapsible / accordion section
-- Tree view (hierarchical expand/collapse)
+- Tree view (one Tab stop, arrow-key navigation, branch expansion and accessible item focus)
 - Table / data grid (columns, header, zebra rows, selection)
 - Text area (multi-line editor, wrapping, undo/redo history)
 - Searchable combo (always-visible filter field over a dropdown)
 - Data table (click-to-sort headers, drag-resizable columns, virtualized body,
-  ctrl/shift multi-selection)
+  ctrl/shift multi-selection and interactive cells such as a Done checkbox)
 - Split pane (draggable divider) and resizable panel
 - Scroll panel with draggable scroll bar
 
@@ -103,6 +103,9 @@ those of every control above, are documented in
 - Keyboard focus traversal with `Tab` (forward) and `Shift+Tab` (backward)
   across interactive widgets.
 - Keyboard activation with `Enter` for buttons, checkboxes, and radio buttons.
+- Menus, buttons and application shortcuts can share an action. In the Tasks
+  view, Delete opens the selected task's confirmation dialog. While editing a
+  task title, Delete edits the text.
 - Focused sliders adjust with `Left`/`Right` (stepping by `step`, or 1% of the
   range) and jump with `Home`/`End`; steppers step with the arrow keys.
 - Focused text input supports typing, selection, `Backspace`/`Delete`,

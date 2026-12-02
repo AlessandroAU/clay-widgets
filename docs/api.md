@@ -382,6 +382,8 @@ bool ClayWidgets_SelectRow(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Col
 bool ClayWidgets_SelectRowEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Color swatch, Clay_String text, Clay_String trailing, bool selected);
 bool ClayWidgets_TreeNode(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String label, int32_t depth, bool *expanded);
 bool ClayWidgets_TreeLeaf(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String label, int32_t depth);
+const ClayWidgets_TreeItem *ClayWidgets_TreeView(ClayWidgets_Context *ctx, Clay_ElementId id,
+    Clay_String label, const ClayWidgets_TreeItem *items, int32_t count, uint32_t *currentId);
 ```
 
 The combo dropdown caps its height at about 40% of the layout and scrolls,
@@ -393,6 +395,16 @@ optional leading swatch (zero alpha omits it), a label and an optional dim
 trailing string (zero length omits it). Tree rows are drawn one at a time by a
 caller-owned recursion; declare a node's children only when `TreeNode` returns
 true, passing `depth + 1`.
+
+`TreeView` takes one Tab stop for the whole tree. Supply a root array of
+`{id, label, children, childCount, expanded}` items with stable unique IDs.
+Use a pointer to a persistent boolean for each branch and zero-initialize the
+last three fields for leaves. Start `currentId` at zero and keep it across
+frames to remember the active item. Up/Down move through visible items.
+Right opens a branch or enters its first child. Left closes a branch or moves
+to its parent. Home/End reach the first/last visible item. Clicking or pressing
+Enter or Space toggles a branch or returns the activated leaf. The returned
+pointer belongs to the caller's array.
 
 ### Basic table
 
@@ -427,6 +439,9 @@ bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
     ClayWidgets_TableCellFunction cell, ClayWidgets_TableCompareFunction compare, void *userData,
     int32_t *order, bool *selection, ClayWidgets_TableState *state,
     ClayWidgets_TableOptions options);         // { height, rowHeight, minColumnWidth, disabled }
+
+typedef void (*ClayWidgets_DrawTableCellFunction)(ClayWidgets_Context *ctx, Clay_ElementId contentId,
+    int32_t record, int32_t column, void *userData);
 ```
 
 Callbacks return borrowed strings that stay valid through rendering.
@@ -462,6 +477,26 @@ during layout.
 - Up to 12 columns. The application owns insertion and deletion, must keep the
   arrays a valid permutation/selection as records change, and re-applies sorting
   after data changes if it wants it.
+
+`ClayWidgets_DataTableEx` accepts the same arguments as `DataTable` and a final
+array of `columnCount` draw callbacks. A null entry uses the text callback.
+When every column supplies a renderer, the text callback can be null. The
+table invokes renderers only for the visible rows and overscan. Pass the supplied
+`contentId` directly to a widget in the cell and bind its value to the original
+`record` index. Custom cells own clicks inside their bounds and inherit the
+table's disabled state. Row selection works from the text cells. The table's
+return value reports sorting, selection and resizing. Handle edits in the cell
+callback and defer structural changes to the data until after the frame.
+
+```cpp
+ClayWidgets_DrawTableCellFunction cells[] = {nullptr,
+    [](ClayWidgets_Context *ctx, Clay_ElementId id, int32_t record, int32_t, void *data) {
+        auto *tasks = static_cast<Task *>(data);
+        ClayWidgets_Checkbox(ctx, id, CLAY_STRING("Done"), &tasks[record].done);
+    }};
+ClayWidgets_DataTableEx(&ui, tableId, columns, 2, count, taskText, compareTasks,
+    tasks, order, selection, &state, options, cells);
+```
 
 ## Containers and panels
 
@@ -575,6 +610,30 @@ chosen, on a press outside, or on Escape. Context menus reuse `MenuItem` and
 closes the menu. Wrap items in `BeginDisabled`/`EndDisabled` to show them greyed
 and inert.
 
+### Shared actions
+
+`ClayWidgets_Action` groups a label, shortcut, disabled flag, handler and
+caller-owned user data. Bind it to a button or menu item using distinct widget
+IDs. Each function returns true when it invokes the handler, which runs
+synchronously. Menus also display the shortcut label.
+
+```cpp
+ClayWidgets_Action remove = {CLAY_STRING("Delete Task..."), {KEY_DELETE, CLAY_STRING("Delete")},
+    !hasSelection, requestDelete, &tasks};
+ClayWidgets_ActionButton(&ui, buttonId, &remove, {CLAY_WIDGETS_BUTTON_DANGER});
+// Inside an open menu:
+ClayWidgets_ActionMenuItem(&ui, itemId, &remove);
+// After declaring all widgets and overlays, before EndFrame:
+ClayWidgets_ActionShortcut(&ui, &remove);
+```
+
+The adapter supplies a fresh application shortcut key in `input.shortcutKey`
+using its own key codes. Zero means no shortcut. The shortcut's `control`,
+`shift` and `alt` flags must match the input modifiers exactly. Dispatch only
+actions available in the current view. The first enabled match consumes the
+press. Focused editors, IME composition, menus, combos and modal dialogs take
+precedence over application shortcuts.
+
 Tooltips attach to an already-declared anchor by id, so emit them after the
 anchor element closes while its parent is still open. They appear after the
 pointer rests for `CLAY_WIDGETS_TOOLTIP_DELAY` (0.5s) and pass pointer events
@@ -620,13 +679,17 @@ void ClayWidgets_Semantic(ClayWidgets_Context *ctx, ClayWidgets_SemanticNode nod
 The semantic callback receives a `ClayWidgets_SemanticNode` during layout for
 editors, buttons, checks and toggles, radio choices, sliders, menus, modals and
 virtual lists. A node carries `id`, `parentId`, `role` (`BUTTON`, `CHECKBOX`,
-`TEXT_FIELD`, `LIST`, `SLIDER`, `DIALOG`, `MENU_ITEM`, `ROW`, `GENERIC`),
+`TEXT_FIELD`, `LIST`, `SLIDER`, `DIALOG`, `MENU_ITEM`, `ROW`, `TREE`, `TREE_ITEM`, `GENERIC`),
 `label`, `value`, `bounds`, and the `focused` / `disabled` / `selected` /
 `readOnly` flags. Call `ClayWidgets_Semantic` yourself to describe custom
 controls or composite rows, and merge nodes by id in the adapter. Strings are
 borrowed for the duration of the callback and bounds come from the previous
 frame; start and end the adapter's own collection around BeginFrame/EndFrame and
 drop ids it stops seeing.
+
+`TreeView` emits each visible item's parent ID and logical keyboard focus.
+`expandable` identifies branches, and `expanded` reports whether their
+children are visible. An adapter can request focus on a visible item by ID.
 
 For IME, send transient preedit through `compositionUtf8`,
 `compositionLength` and `compositionCursor`, and committed text through

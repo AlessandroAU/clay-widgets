@@ -62,9 +62,9 @@ static void DrawMenuBar(ClayWidgets_Context &ui, DemoState &s) {
                 Notify(ui, s, CLAY_STRING("Demo reset"), CLAY_WIDGETS_BADGE_NEUTRAL, 2.5f);
             }
             ClayWidgets_MenuSeparator(&ui);
-            if (ClayWidgets_MenuItem(&ui, CLAY_ID("MenuDeleteTask"), CLAY_STRING("Delete Task..."))) {
-                RequestDeleteTask(s, s.selectedTask);
-            }
+            DemoTaskTarget target{s, s.selectedTask};
+            auto action = DeleteTaskAction(target);
+            ClayWidgets_ActionMenuItem(&ui, CLAY_ID("MenuDeleteTask"), &action);
             ClayWidgets_EndMenu(&ui, CLAY_ID("FileMenu"));
         }
 

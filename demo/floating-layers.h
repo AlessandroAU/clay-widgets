@@ -34,9 +34,9 @@ static void DrawFloatingLayers(ClayWidgets_Context &ui, DemoState &s) {
                 DuplicateTask(ui, s, s.contextTask);
             }
             ClayWidgets_MenuSeparator(&ui);
-            if (ClayWidgets_MenuItem(&ui, CLAY_ID("TaskMenuDelete"), CLAY_STRING("Delete..."))) {
-                RequestDeleteTask(s, s.contextTask);
-            }
+            DemoTaskTarget target{s, s.contextTask};
+            auto action = DeleteTaskAction(target);
+            ClayWidgets_ActionMenuItem(&ui, CLAY_ID("TaskMenuDelete"), &action);
         } else {
             ClayWidgets_MenuItem(&ui, CLAY_ID("TaskMenuNone"), CLAY_STRING("(no task)"));
         }

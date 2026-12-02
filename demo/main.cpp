@@ -307,6 +307,10 @@ int main(int argc, char **argv) {
         input.keyCut = ctrlDown && IsKeyPressed(KEY_X);
         input.keyPaste = ctrlDown && (IsKeyPressed(KEY_V) || IsKeyPressedRepeat(KEY_V));
         input.shiftDown = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+        input.altDown = IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT);
+        for (int key = GetKeyPressed(); key != KEY_NULL; key = GetKeyPressed()) {
+            if (key < KEY_LEFT_SHIFT || key > KEY_RIGHT_SUPER) input.shortcutKey = key;
+        }
 
         // Screenshot harness: inject a synthetic pointer so hover/press states can
         // be captured. pointerPressed fires only on the first frame it is held.
@@ -402,6 +406,9 @@ int main(int argc, char **argv) {
             // Floating layers last so they overlay every view; the toast layer
             // floats above even those.
             DrawFloatingLayers(ui, demo);
+            DemoTaskTarget target{demo, demo.selectedTask};
+            auto deleteTask = DeleteTaskAction(target);
+            ClayWidgets_ActionShortcut(&ui, &deleteTask);
             ClayWidgets_ToastLayer(&ui);
         }
 

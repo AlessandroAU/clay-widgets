@@ -61,6 +61,7 @@ static ClayWidgets__EditTransaction ClayWidgets__BeginEdit(ClayWidgets_Context *
     char *buffer, int32_t *length, int32_t capacity, bool readOnly, ClayWidgets_TextHistory *history,
     ClayWidgets_ValidateTextFunction validate, ClayWidgets_EditResult *result) {
     ClayWidgets__EditTransaction tx = {0};
+    ctx->shortcutsBlocked = true; // The focused editor owns this frame's keystrokes.
     tx.input = ctx->input; tx.cursor = ctx->textCursor; tx.anchor = ctx->textSelectionAnchor;
     if (result) memset(result, 0, sizeof(*result));
     ctx->clipboardFailed = false;

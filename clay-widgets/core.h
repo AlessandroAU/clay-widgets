@@ -111,7 +111,8 @@ static int16_t ClayWidgets__OverlayZ(ClayWidgets_Context *ctx, int16_t offset) {
 }
 
 static bool ClayWidgets__PushOverlay(ClayWidgets_Context *ctx, int16_t offset) {
-    if (ctx->overlayDepth >= 16) return false;
+    if (!ctx || ctx->overlayDepth >= 16) return false;
+    ctx->shortcutsBlocked = true;
     int16_t z = ClayWidgets__OverlayZ(ctx, offset);
     ctx->overlayBases[ctx->overlayDepth++] = z;
     return true;
@@ -1533,6 +1534,7 @@ void ClayWidgets_BeginFrame(
     }
 
     ctx->input = input;
+    ctx->shortcutsBlocked = false;
     ctx->activeDeclaredId = 0;
     ctx->declaredOpenComboId = 0;
     ctx->releasedActiveId = !input.pointerDown ? ctx->activeId : 0;

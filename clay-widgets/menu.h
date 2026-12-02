@@ -81,6 +81,7 @@ bool ClayWidgets_BeginMenu(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Str
     }
 
     Clay_ElementId dropdownId = ClayWidgets__MenuDropdownId(id);
+    if (ctx->openMenuId == id.id) ctx->shortcutsBlocked = true;
     if (ctx->menuTriggerCount < 32) ctx->menuTriggers[ctx->menuTriggerCount++] = id.id;
     if (ctx->openMenuId == id.id && ctx->menuTriggerCountPrev > 1 && (ctx->input.keyLeft || ctx->input.keyRight)) {
         for (int32_t i=0;i<ctx->menuTriggerCountPrev;++i) if (ctx->menuTriggers[i]==id.id) {
@@ -203,19 +204,21 @@ void ClayWidgets_EndMenu(ClayWidgets_Context *ctx, Clay_ElementId id) {
 
 // One menu row: its interaction, then its layout. `checked` is null for a plain
 // item; otherwise the row leads with a check box showing *checked.
-static bool ClayWidgets__MenuRow(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String label, const bool *checked) {
+static bool ClayWidgets__MenuRow(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String label, const bool *checked,
+    Clay_String shortcut, bool disabled) {
 
-    bool over = Clay_PointerOver(id);
+    disabled = disabled || ctx->disabledDepth > 0;
+    bool over = !disabled && Clay_PointerOver(id);
     if (over) {
         ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
     }
     bool clicked = ClayWidgets__ConsumeClick(ctx, over);
-    if (!ctx->disabledDepth) {
+    if (!disabled) {
         if (ctx->menuOpening && ctx->menuItemCount == 0) ctx->focusedId = id.id;
         ClayWidgets__RegisterFocusable(ctx, id, over);
         if (ctx->menuItemCount < CLAY_WIDGETS_MAX_FOCUSABLES) ctx->menuItems[ctx->menuItemCount++] = id.id;
         if (!ctx->menuOpening && ClayWidgets__ActivateFocused(ctx, id)) clicked = true;
-    }
+    } else if (ctx->focusedId == id.id) ctx->focusedId = 0;
     if (clicked) {
         // Choosing an item dismisses whichever menu it lives in (bar or context).
         uint32_t restoreFocus = ctx->openContextMenuId ? ctx->contextMenuReturnFocus : ctx->openMenuId;
@@ -271,24 +274,29 @@ static bool ClayWidgets__MenuRow(ClayWidgets_Context *ctx, Clay_ElementId id, Cl
             }
         }
         CLAY_TEXT(label, {
-            .textColor = over ? ctx->theme.onSelectionColor : ctx->theme.textColor,
+            .textColor = disabled ? ctx->theme.textMutedColor : over ? ctx->theme.onSelectionColor : ctx->theme.textColor,
             .fontId = ctx->theme.fontBody,
             .fontSize = ctx->theme.fontSizeBody,
             .wrapMode = CLAY_TEXT_WRAP_NONE,
         });
+        if (shortcut.length > 0) {
+            CLAY_AUTO_ID({ .layout = { .sizing = { .width = CLAY_SIZING_GROW(0) } } }) {}
+            CLAY_TEXT(shortcut, { .textColor = over ? ctx->theme.onSelectionColor : ctx->theme.textMutedColor,
+                .fontId = ctx->theme.fontBody, .fontSize = ctx->theme.fontSizeBody, .wrapMode = CLAY_TEXT_WRAP_NONE });
+        }
     }
 
     ClayWidgets__Describe(ctx,id,checked ? CLAY_WIDGETS_ROLE_CHECKBOX : CLAY_WIDGETS_ROLE_MENU_ITEM,label,
-        checked && *checked,ctx->disabledDepth > 0);
+        checked && *checked,disabled);
     return clicked;
 }
 
 bool ClayWidgets_MenuItem(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String label) {
-    return ctx && ClayWidgets__MenuRow(ctx, id, label, NULL);
+    return ctx && ClayWidgets__MenuRow(ctx, id, label, NULL, CLAY_STRING(""), false);
 }
 
 bool ClayWidgets_MenuCheckItem(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_String label, bool *value) {
-    if (!ctx || !value || !ClayWidgets__MenuRow(ctx, id, label, value)) {
+    if (!ctx || !value || !ClayWidgets__MenuRow(ctx, id, label, value, CLAY_STRING(""), false)) {
         return false;
     }
     *value = !*value;
@@ -332,6 +340,7 @@ void ClayWidgets_OpenContextMenu(ClayWidgets_Context *ctx, Clay_ElementId menuId
     ctx->contextMenuX = ClayWidgets__ClampF32(x, 0.0f, maxX);
     ctx->contextMenuY = ClayWidgets__ClampF32(y, 0.0f, maxY);
     ctx->openContextMenuId = menuId.id;
+    ctx->shortcutsBlocked = true;
     ctx->contextMenuReturnFocus = ctx->focusedId;
 }
 
@@ -341,6 +350,7 @@ bool ClayWidgets_BeginContextMenu(ClayWidgets_Context *ctx, Clay_ElementId menuI
     }
 
     Clay_ElementId panelId = Clay_GetElementIdWithIndex(CLAY_STRING("ClayWidgetsContextMenuPanel"), menuId.id);
+    ctx->shortcutsBlocked = true;
 
     // Dismiss on Escape or a left press that lands outside the panel. Item
     // selection closes via MenuItem; right-clicks are the caller's business

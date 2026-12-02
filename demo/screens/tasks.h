@@ -158,10 +158,9 @@ static void DrawTasksView(ClayWidgets_Context &ui, DemoState &s, bool compactLay
                     if (ClayWidgets_Button(&ui, CLAY_ID("DetailDuplicate"), CLAY_STRING("Duplicate"))) {
                         DuplicateTask(ui, s, s.selectedTask);
                     }
-                    if (ClayWidgets_ButtonEx(&ui, CLAY_ID("DetailDelete"), CLAY_STRING("Delete..."),
-                            ClayWidgets_ButtonOptions{CLAY_WIDGETS_BUTTON_DANGER, false})) {
-                        RequestDeleteTask(s, s.selectedTask);
-                    }
+                    DemoTaskTarget target{s, s.selectedTask};
+                    auto action = DeleteTaskAction(target);
+                    ClayWidgets_ActionButton(&ui, CLAY_ID("DetailDelete"), &action, {CLAY_WIDGETS_BUTTON_DANGER});
                 }
                 MutedLabel(ui, CLAY_STRING("Edits write straight into the task struct - the list on the left updates live."));
             }

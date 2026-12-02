@@ -132,6 +132,8 @@ typedef struct ClayWidgets_Input {
     const char *compositionUtf8;
     int32_t compositionLength;
     int32_t compositionCursor;
+    int32_t shortcutKey; // fresh key press in the host's key namespace; zero = none
+    bool altDown;
 } ClayWidgets_Input;
 
 #ifndef CLAY_WIDGETS_HISTORY_DEPTH
@@ -158,7 +160,8 @@ typedef bool (*ClayWidgets_ValidateTextFunction)(const char *text, int32_t lengt
 typedef enum ClayWidgets_SemanticRole {
     CLAY_WIDGETS_ROLE_BUTTON, CLAY_WIDGETS_ROLE_CHECKBOX, CLAY_WIDGETS_ROLE_TEXT_FIELD,
     CLAY_WIDGETS_ROLE_LIST, CLAY_WIDGETS_ROLE_SLIDER, CLAY_WIDGETS_ROLE_DIALOG,
-    CLAY_WIDGETS_ROLE_MENU_ITEM, CLAY_WIDGETS_ROLE_ROW, CLAY_WIDGETS_ROLE_GENERIC
+    CLAY_WIDGETS_ROLE_MENU_ITEM, CLAY_WIDGETS_ROLE_ROW, CLAY_WIDGETS_ROLE_GENERIC,
+    CLAY_WIDGETS_ROLE_TREE, CLAY_WIDGETS_ROLE_TREE_ITEM
 } ClayWidgets_SemanticRole;
 typedef struct ClayWidgets_SemanticNode {
     Clay_ElementId id;
@@ -167,6 +170,7 @@ typedef struct ClayWidgets_SemanticNode {
     Clay_String label, value;
     Clay_BoundingBox bounds;
     bool focused, disabled, selected, readOnly;
+    bool expandable, expanded;
 } ClayWidgets_SemanticNode;
 typedef void (*ClayWidgets_SemanticFunction)(const ClayWidgets_SemanticNode *node, void *userData);
 typedef void (*ClayWidgets_ImeFunction)(Clay_BoundingBox caret, const char *preedit, int32_t length, int32_t cursor, void *userData);
@@ -434,6 +438,7 @@ typedef struct ClayWidgets_Context {
     float lastClickX;
     float lastClickY;
     bool clickConsumed;
+    bool shortcutsBlocked;
     bool suppressPointerRelease; // A scrim consumed the press that started this gesture.
 
     uint32_t openComboId;
@@ -593,6 +598,7 @@ typedef struct ClayWidgets_ScrollPanelOptions {
 #include "modal.h"
 #include "toast.h"
 #include "menu.h"
+#include "action.h"
 #include "scroll-panel.h"
 #include "color-picker.h"
 #include "collection.h"
