@@ -192,6 +192,20 @@ static void TestTextAreaEditingAndNavigation(void) {
     CHECK(changed);
     CHECK(std::strcmp(buffer, "one\ntwo\nthree") == 0);
 
+    // Fill the buffer exactly after CRLF normalization, replacing the selection.
+    std::string expected(sizeof(buffer) - 4, 'a');
+    g_clipboard = expected + "\r\n\xC3\xA9";
+    expected += "\n\xC3\xA9";
+    Frame(selectAll, body);
+    Frame(paste, body);
+    CHECK(changed && buffer == expected);
+
+    // One spare byte cannot hold a two-byte scalar.
+    g_clipboard = std::string(sizeof(buffer) - 3, 'b') + "\r\n\xC3\xA9";
+    Frame(selectAll, body);
+    Frame(paste, body);
+    CHECK(changed && buffer == std::string(sizeof(buffer) - 3, 'b') + "\n");
+
     // Escape releases focus.
     ClayWidgets_Input escape = MakeInput();
     escape.keyEscape = true;

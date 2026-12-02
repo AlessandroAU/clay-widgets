@@ -51,6 +51,7 @@ bool ClayWidgets_Combo(
     }
     bool focused = ClayWidgets__RegisterFocusable(ctx, id, anyOver);
     bool isOpen = (ctx->openComboId == id.id);
+    if (isOpen && ctx->comboHighlightIndex >= itemCount) ctx->comboHighlightIndex = itemCount - 1;
 
     if (isOpen && !focused && ctx->focusedId != 0) {
         ctx->openComboId = 0;
@@ -386,6 +387,7 @@ bool ClayWidgets_Combo(
         }
     }
 
+    if (isOpen) ctx->declaredOpenComboId = id.id;
     return changed;
 }
 

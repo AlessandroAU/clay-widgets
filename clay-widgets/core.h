@@ -1534,6 +1534,7 @@ void ClayWidgets_BeginFrame(
 
     ctx->input = input;
     ctx->activeDeclaredId = 0;
+    ctx->declaredOpenComboId = 0;
     ctx->releasedActiveId = !input.pointerDown ? ctx->activeId : 0;
     if (!input.pointerDown) ctx->activeId = 0;
     ctx->layoutDimensions = layoutSize;
@@ -1577,7 +1578,8 @@ void ClayWidgets_BeginFrame(
         ctx->textPreferredX = -1.0f;
         ctx->caretBlinkTime = 0.0f;
     }
-    ctx->clickConsumed = false;
+    ctx->clickConsumed = ctx->suppressPointerRelease && input.pointerReleased && !input.pointerPressed;
+    if (!input.pointerDown || input.pointerPressed || input.pointerReleased) ctx->suppressPointerRelease = false;
 
     Clay_SetLayoutDimensions(layoutSize);
 
@@ -1629,6 +1631,7 @@ Clay_RenderCommandArray ClayWidgets_EndFrame(ClayWidgets_Context *ctx) {
         ctx->focusedId = ctx->modalReturnFocus[ctx->modalCount];
     }
     if (ctx && ctx->activeId != ctx->activeDeclaredId) ctx->activeId = 0;
+    if (ctx && ctx->openComboId != ctx->declaredOpenComboId) ctx->openComboId = 0;
     return result;
 }
 void ClayWidgets_SetClipboardWriteFunction(ClayWidgets_Context *ctx, ClayWidgets_TrySetClipboardTextFunction fn) {

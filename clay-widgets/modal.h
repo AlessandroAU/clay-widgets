@@ -71,6 +71,7 @@ bool ClayWidgets_BeginModalEx(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_
     bool dismiss = topmost && !options.noEscapeClose && ctx->input.keyEscape && !ctx->openComboId && !ctx->openMenuId && !ctx->openContextMenuId;
     if (topmost && !options.noOutsideClose && ctx->input.pointerPressed && Clay_PointerOver(scrimId) && !Clay_PointerOver(dialogId)) {
         dismiss = true;
+        ctx->suppressPointerRelease = ctx->input.pointerDown && !ctx->input.pointerReleased;
     }
     if (dismiss) {
         *open = false;

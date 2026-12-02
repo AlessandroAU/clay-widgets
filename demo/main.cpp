@@ -127,6 +127,7 @@ int main(int argc, char **argv) {
 
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_HIGHDPI | FLAG_WINDOW_RESIZABLE);
     InitWindow(screenWidth, screenHeight, "clay-widgets demo");
+    SetExitKey(KEY_NULL); // Escape belongs to the focused widget or dialog.
     SetTargetFPS(60);
 
     // If the platform/GL context could not be created (e.g. no display, a locked

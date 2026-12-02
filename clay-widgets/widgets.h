@@ -434,8 +434,10 @@ typedef struct ClayWidgets_Context {
     float lastClickX;
     float lastClickY;
     bool clickConsumed;
+    bool suppressPointerRelease; // A scrim consumed the press that started this gesture.
 
     uint32_t openComboId;
+    uint32_t declaredOpenComboId;
     int32_t comboHighlightIndex;
     // Set when the keyboard moved the highlight (or the dropdown just opened)
     // so the dropdown scrolls the highlighted item into view. Not set on

@@ -70,8 +70,10 @@ static void TestControlClickCapture(void) {
 
 static void TestModalSizingAndDismissal(void) {
     auto id = CLAY_ID("BoundedModal"); bool open = true;
+    int32_t selectedTab = 0;
     ClayWidgets_ModalOptions options = {false, 400, 220, true, true};
     auto draw = [&] {
+        ClayWidgets_Tab(&ui, CLAY_ID("BehindScrim"), CLAY_STRING("Background"), 1, &selectedTab);
         if (ClayWidgets_BeginModalEx(&ui, id, CLAY_STRING("Tall content"), &open, options)) {
             CLAY_AUTO_ID({ .layout = { .sizing = { .width = CLAY_SIZING_FIXED(100), .height = CLAY_SIZING_FIXED(800) } } }) {}
             ClayWidgets_EndModal(&ui, id);
@@ -90,6 +92,11 @@ static void TestModalSizingAndDismissal(void) {
     Frame(PressAt(2, 2), draw); CHECK(open);
     options.noOutsideClose = false;
     Frame(PressAt(2, 2), draw); CHECK(!open);
+    auto held = MakeInput(); held.pointerDown = true;
+    Frame(held, draw);
+    Frame(ReleaseAt(2, 2), draw); CHECK(selectedTab == 0);
+    Frame(PressAt(2, 2), draw);
+    Frame(ReleaseAt(2, 2), draw); CHECK(selectedTab == 1);
     open = true; Frame(MakeInput(), draw);
     options.noEscapeClose = false;
     Frame(input, draw); CHECK(!open);

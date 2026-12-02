@@ -141,7 +141,6 @@ bool ClayWidgets_SearchableCombo(ClayWidgets_Context *ctx, Clay_ElementId id, Cl
     }
     bool changed = false;
     if (matches) {
-        if (ctx->comboHighlightIndex >= matches) ctx->comboHighlightIndex = matches - 1;
         changed = ClayWidgets_Combo(ctx, id, CLAY_STRING(""), filtered, matches, &picked);
         if (changed && picked >= 0) *selected = map[picked];
     } else {

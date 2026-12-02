@@ -916,6 +916,41 @@ static void TestComboKeyboardFlipAndScroll(void) {
     CHECK(ui.openComboId == 0);
 }
 
+static void TestComboOwnership(void) {
+    Clay_String items[] = { CLAY_STRING("A"), CLAY_STRING("B"), CLAY_STRING("C") };
+    Clay_ElementId first = CLAY_ID("OwnerCombo");
+    char query[8] = "A";
+    int32_t selected = 0, filteredSelection = 0;
+    auto combos = [&] {
+        ClayWidgets_Combo(&ui, first, {}, items, 3, &selected);
+        ClayWidgets_SearchableCombo(&ui, CLAY_ID("FilteredCombo"), {}, items, 3,
+            &filteredSelection, query, sizeof(query));
+    };
+    ClayWidgets_Input enter = MakeInput(); enter.keyEnter = true;
+    ClayWidgets_Input end = MakeInput(); end.keyEnd = true;
+    Frame(MakeInput(), combos);
+    ClayWidgets_RequestFocus(&ui, first);
+    Frame(enter, combos);
+    Frame(end, combos);
+    Frame(enter, combos);
+    CHECK(selected == 2 && filteredSelection == 0);
+
+    Frame(enter, combos);
+    CHECK(ui.openComboId == first.id);
+    bool open = true;
+    auto modal = [&] {
+        Clay_ElementId dialog = CLAY_ID("AfterCombo");
+        if (ClayWidgets_BeginModal(&ui, dialog, CLAY_STRING("Dialog"), &open)) {
+            ClayWidgets_EndModal(&ui, dialog);
+        }
+    };
+    Frame(MakeInput(), modal);
+    CHECK(ui.openComboId == 0);
+    ClayWidgets_Input escape = MakeInput(); escape.keyEscape = true;
+    Frame(escape, modal);
+    CHECK(!open);
+}
+
 // Wheel-scrolling a scroll panel must move the rendered content, not just the
 // internal scroll position. Regression test for an evaluation-order bug where
 // Clay_GetScrollOffset() was read before the content element opened, freezing
@@ -1321,6 +1356,7 @@ int main(void) {
         { "cursor hints", TestCursorHints },
         { "toast queue", TestToastQueue },
         { "combo keyboard, edge flip, scroll", TestComboKeyboardFlipAndScroll },
+        { "combo ownership across widgets and views", TestComboOwnership },
         { "scroll panel wheel moves content", TestScrollPanelWheelMovesContent },
         { "field heights match", TestFieldHeightsMatch },
         { "toggle stable track id + click", TestToggleTrackAndClick },

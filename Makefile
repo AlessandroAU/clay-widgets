@@ -58,17 +58,32 @@ FREETYPE_OBJS := $(addprefix $(BUILD_DIR)/ft-,$(notdir $(FREETYPE_SRCS:.c=.o)))
 FREETYPE_CFLAGS := -O2 -DFT2_BUILD_LIBRARY -Ibackends/raylib/freetype-config -I$(FREETYPE_DIR)/include
 
 ifeq ($(FREETYPE),1)
+    TEXT_BACKEND := freetype
     INCLUDES += -isystem $(FREETYPE_DIR)/include
     CXXFLAGS += -DCLAY_WIDGETS_FREETYPE
     TEXT_LIBS := $(FREETYPE_LIB)
 else
+    TEXT_BACKEND := stb
     TEXT_LIBS :=
 endif
 
 APP := clay-widgets-demo$(EXE)
 SRC := demo/main.cpp
-OBJ := $(BUILD_DIR)/main.o
+OBJ := $(BUILD_DIR)/main-$(TEXT_BACKEND).o
 DEP := $(OBJ:.o=.d)
+
+# Each executable records its backend after a successful link. A change of mode
+# forces a relink even when an older object is reused or timestamps coincide.
+DEMO_CONFIG := $(BUILD_DIR)/demo-backend.mk
+TEST_CONFIG := $(BUILD_DIR)/raylib-test-backend.mk
+-include $(DEMO_CONFIG) $(TEST_CONFIG)
+.PHONY: force-text-backend
+ifneq ($(DEMO_TEXT_BACKEND),$(TEXT_BACKEND))
+$(APP): force-text-backend
+endif
+ifneq ($(TEST_TEXT_BACKEND),$(TEXT_BACKEND))
+build/test-raylib$(EXE): force-text-backend
+endif
 
 # Headless unit tests: the widget library driven with synthetic input and a
 # fake text measurer. No raylib, no window - runs anywhere a compiler does.
@@ -95,6 +110,7 @@ HEADERS := $(wildcard clay-widgets/*.h backends/raylib/*.h demo/*.h demo/screens
 # Requires a graphics context; run locally, separately from headless CI.
 build/test-raylib$(EXE): tests/test-raylib.cpp $(HEADERS) subprojects/clay/clay.h $(RAYLIB_LIB) $(TEXT_LIBS) | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/test-raylib.cpp $(TEXT_LIBS) -o $@ $(LDFLAGS) $(LDLIBS)
+	@echo TEST_TEXT_BACKEND := $(TEXT_BACKEND)>$(TEST_CONFIG)
 
 test-backend: build/test-raylib$(EXE)
 	./build/test-raylib$(EXE)
@@ -122,6 +138,7 @@ $(OBJ): $(SRC) $(HEADERS) | $(BUILD_DIR)
 
 $(APP): $(OBJ) $(RAYLIB_LIB) $(TEXT_LIBS)
 	$(CXX) $(OBJ) $(TEXT_LIBS) -o $(APP) $(LDFLAGS) $(LDLIBS)
+	@echo DEMO_TEXT_BACKEND := $(TEXT_BACKEND)>$(DEMO_CONFIG)
 
 $(FREETYPE_LIB): $(FREETYPE_OBJS)
 	$(AR) rcs $@ $^

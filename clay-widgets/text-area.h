@@ -499,27 +499,35 @@ bool ClayWidgets_TextArea(
             }
         }
 
-        // Paste keeps newlines (unlike the single-line field) and normalizes
-        // line endings to LF: the runs between '\r' bytes are inserted as-is
-        // (a following '\n' arrives with the next run, so CRLF collapses to
-        // LF), and a lone '\r' is replaced by an inserted '\n'.
         if (ctx->input.keyPaste && ctx->getClipboardText) {
             const char *clip = ctx->getClipboardText(ctx->clipboardUserData);
             if (clip) {
-                int32_t clipLength = ClayWidgets__StrLenBounded(clip, capacity - 1);
-                int32_t runStart = 0;
-                for (int32_t i = 0; i <= clipLength; ++i) {
-                    if (i == clipLength || clip[i] == '\r') {
-                        if (ClayWidgets__InsertTextAtCaret(ctx, buffer, &length, capacity, clip + runStart, i - runStart)) {
-                            changed = true;
+                int32_t start, end;
+                ClayWidgets__SelectionRange(ctx, &start, &end);
+                int32_t available = capacity - 1 - length + (end - start);
+                int32_t count = ClayWidgets__StrLenBounded(clip, available);
+                char *normalized = NULL;
+                if (memchr(clip, '\r', (size_t)count)) {
+                    // CRLF occupies one output byte. Keep reading until the normalized
+                    // prefix fills the available space, then insert it on a UTF-8 boundary.
+                    normalized = count <= (int32_t)sizeof(ctx->clipboardScratch)
+                        ? ctx->clipboardScratch : (char *)malloc((size_t)count);
+                    if (normalized) {
+                        int32_t written = 0;
+                        while (written < count && *clip) {
+                            char c = *clip++;
+                            if (c == '\r' && *clip == '\n') ++clip;
+                            normalized[written++] = c == '\r' ? '\n' : c;
                         }
-                        bool loneCarriageReturn = i < clipLength && (i + 1 >= clipLength || clip[i + 1] != '\n');
-                        if (loneCarriageReturn && ClayWidgets__InsertTextAtCaret(ctx, buffer, &length, capacity, "\n", 1)) {
-                            changed = true;
-                        }
-                        runStart = i + 1;
+                        count = written;
+                    } else {
+                        ctx->clipboardFailed = true;
+                        count = 0;
                     }
+                    clip = normalized;
                 }
+                if (ClayWidgets__InsertTextAtCaret(ctx, buffer, &length, capacity, clip, count)) changed = true;
+                if (normalized && normalized != ctx->clipboardScratch) free(normalized);
             }
         }
 

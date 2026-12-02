@@ -28,6 +28,7 @@ from file://). Use --serve, or any static server pointed at build/web/.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -76,60 +77,23 @@ def ensure_emsdk(version: str) -> None:
         EMSDK_DIR.parent.mkdir(parents=True, exist_ok=True)
         run(["git", "clone", "--depth", "1", EMSDK_REPO, str(EMSDK_DIR)])
 
-    # If a usable emcc is already present in the activated env, skip the slow
-    # install/activate (~1GB download) on subsequent runs.
-    already = (EMSDK_DIR / "upstream" / "emscripten").exists()
-    if not already:
-        print("Installing + activating Emscripten SDK (one-time, downloads ~1GB) ...")
-        run([sys.executable, str(EMSDK_DIR / "emsdk.py"), "install", version], cwd=EMSDK_DIR)
-        run([sys.executable, str(EMSDK_DIR / "emsdk.py"), "activate", version], cwd=EMSDK_DIR)
-    else:
-        print("Emscripten SDK already installed; reusing it.")
-
-
-def _first_glob(pattern: str) -> Path | None:
-    matches = sorted(EMSDK_DIR.glob(pattern))
-    return matches[0] if matches else None
+    # emsdk checks its own installed versions and reuses matching packages.
+    sdk = [sys.executable, str(EMSDK_DIR / "emsdk.py")]
+    run([*sdk, "install", version], cwd=EMSDK_DIR)
+    run([*sdk, "activate", version], cwd=EMSDK_DIR)
 
 
 def emsdk_env() -> dict:
-    """Return os.environ augmented so emcc/emar and make can find the toolchain.
-
-    Rather than shelling out to emsdk_env (whose env is awkward to capture
-    reliably on Windows), we build the environment directly from emsdk's known
-    on-disk layout: the emscripten launcher dir, the bundled node/python, and
-    the .emscripten config that emcc reads for LLVM/node paths.
-    """
+    """Use the compiler and companion tools selected together by emsdk activate."""
+    dump_env = "import json, os; print(json.dumps(dict(os.environ)))"
     env = os.environ.copy()
-
-    emscripten_dir = EMSDK_DIR / "upstream" / "emscripten"
-    config = EMSDK_DIR / ".emscripten"
-    node_exe = _first_glob("node/*/bin/node.exe") or _first_glob("node/*/bin/node")
-    py_exe = _first_glob("python/*/python.exe") or _first_glob("python/*/bin/python3")
-
-    if not emscripten_dir.exists():
-        raise FileNotFoundError(f"Emscripten not found at {emscripten_dir}")
-    if not config.exists():
-        raise FileNotFoundError(f"emsdk config not found at {config} (activation may have failed)")
-
-    env["EMSDK"] = str(EMSDK_DIR)
-    env["EM_CONFIG"] = str(config)
-    if node_exe:
-        env["EMSDK_NODE"] = str(node_exe)
-    if py_exe:
-        # emcc.exe/emar.exe's native launcher spawns this as the interpreter, so
-        # it must be the python executable itself, not its directory.
-        env["EMSDK_PYTHON"] = str(py_exe)
-
-    # Prepend the toolchain locations so shutil.which() and make's $(CC)=emcc
-    # both resolve against the freshly installed SDK.
-    prepend = [str(emscripten_dir), str(EMSDK_DIR)]
-    if node_exe:
-        prepend.insert(1, str(node_exe.parent))
-    if py_exe:
-        prepend.append(str(py_exe.parent))
-    env["PATH"] = os.pathsep.join(prepend + [env.get("PATH", "")])
-    return env
+    if os.name == "nt":
+        env["BUILD_WEB_PYTHON"] = sys.executable
+        command = f'cmd.exe /d /c call emsdk_env.bat >nul && "%BUILD_WEB_PYTHON%" -c "{dump_env}"'
+    else:
+        command = ["bash", "-c", '. ./emsdk_env.sh >&2 && exec "$1" -c "$2"',
+                   "emsdk_env", sys.executable, dump_env]
+    return json.loads(subprocess.check_output(command, cwd=EMSDK_DIR, env=env))
 
 
 def require_tool(name: str, env: dict) -> str:
