@@ -1347,6 +1347,7 @@ struct TestCase {
 #include "test-composite-controls.h"
 #include "test-number-input.h"
 #include "test-shared-behaviors.h"
+#include "test-reusable-controls.h"
 
 int main(void) {
     uint32_t clayMemorySize = Clay_MinMemorySize();
@@ -1360,6 +1361,12 @@ int main(void) {
     Clay_SetMeasureTextFunction(FakeMeasureText, nullptr);
 
     const TestCase tests[] = {
+        { "custom interaction", TestCustomInteraction },
+        { "modal editor focus", TestModalEditorFocus },
+        { "checkbox theme", TestCheckboxStyle },
+        { "standalone divider", TestStandaloneDivider },
+        { "decimal editing", TestDecimalEditing },
+        { "custom virtual rows", TestVirtualRows },
         { "disabled scope", TestDisabledScope },
         { "press-captured clicks", TestPressCapturedClicks },
         { "single open popup", TestSinglePopup },

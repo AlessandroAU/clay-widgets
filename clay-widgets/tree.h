@@ -161,7 +161,7 @@ static void ClayWidgets__ScanTree(ClayWidgets_Context *ctx, const ClayWidgets_Tr
             nav->parent = parent;
         }
         nav->last = item;
-        ClayWidgets__KeepPointerCapture(ctx, item->id);
+        ClayWidgets_KeepPointerCapture(ctx, item->id);
         if (Clay_PointerOver(item->id)) nav->hovered = item;
         if (ctx->requestedFocusId == item->id.id) nav->requested = item;
         if (ClayWidgets__TreeBranch(item) && *item->expanded)
@@ -176,8 +176,8 @@ static void ClayWidgets__DrawTreeItems(ClayWidgets_Context *ctx, const ClayWidge
         bool branch = ClayWidgets__TreeBranch(item);
         bool expanded = branch && *item->expanded;
         bool focused = item->id.id == focusedRow;
-        bool over = ClayWidgets__Hovered(ctx, item->id);
-        if (over) ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
+        bool over = ClayWidgets_Hovered(ctx, item->id);
+        if (over) ClayWidgets_SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
         Clay_String twisty = branch ? (expanded ? CLAY_STRING("v") : CLAY_STRING(">")) : CLAY_STRING("");
         ClayWidgets__DrawTreeRow(ctx, item->id, item->label, depth, twisty, over, focused);
         ClayWidgets__TreeSemantic(ctx, item->id, parent, CLAY_WIDGETS_ROLE_TREE_ITEM, item->label, focused, branch, expanded);
@@ -202,7 +202,7 @@ const ClayWidgets_TreeItem *ClayWidgets_TreeView(ClayWidgets_Context *ctx, Clay_
         nav = CLAY__INIT(ClayWidgets__TreeNavigation) {0};
         ClayWidgets__ScanTree(ctx, items, count, NULL, current->id.id, &nav);
     }
-    bool focused = current && ClayWidgets__RegisterFocusable(ctx, id, nav.hovered != NULL);
+    bool focused = current && ClayWidgets_RegisterNavigation(ctx, id, nav.hovered != NULL);
     if (!current && ctx->focusedId == id.id) ctx->focusedId = 0;
     const ClayWidgets_TreeItem *activated = NULL;
     if (focused) {

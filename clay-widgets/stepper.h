@@ -45,7 +45,7 @@ bool ClayWidgets_Stepper(
     Clay_ElementId plusId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsStepperPlus"), 0);
 
     // One Tab stop for the whole stepper; its two buttons share that focus.
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, ClayWidgets__Hovered(ctx, id));
+    bool focused = ClayWidgets_RegisterNavigation(ctx, id, ClayWidgets_Hovered(ctx, id));
     ClayWidgets__Interaction minus = ClayWidgets__InteractButton(ctx, minusId, id);
     ClayWidgets__Interaction plus = ClayWidgets__InteractButton(ctx, plusId, id);
     bool changed = false;

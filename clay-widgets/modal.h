@@ -107,10 +107,10 @@ bool ClayWidgets_BeginModal(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_St
     ClayWidgets__ModalDragState *drag = options.draggable
         ? (ClayWidgets__ModalDragState *)ClayWidgets_GetState(ctx,titleId.id,sizeof(ClayWidgets__ModalDragState)) : NULL;
     if (drag) {
-        ClayWidgets__KeepPointerCapture(ctx, titleId);
+        ClayWidgets_KeepPointerCapture(ctx, titleId);
         if (newlyOpened) memset(drag,0,sizeof(*drag));
         bool overTitle = topmost && Clay_PointerOver(titleId) && !Clay_PointerOver(closeId);
-        if (overTitle || ctx->activeId == titleId.id) ClayWidgets__SetCursor(ctx,CLAY_WIDGETS_CURSOR_POINTER);
+        if (overTitle || ctx->activeId == titleId.id) ClayWidgets_SetCursor(ctx,CLAY_WIDGETS_CURSOR_POINTER);
         if (overTitle && ctx->input.pointerPressed) {
             ClayWidgets__CapturePointer(ctx, titleId.id);
             drag->startPointer = CLAY__INIT(Clay_Vector2) {ctx->input.mouseX,ctx->input.mouseY};

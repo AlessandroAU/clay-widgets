@@ -16,7 +16,70 @@ typedef struct ClayWidgets_ResizableOptions { float minWidth, minHeight, maxWidt
 bool ClayWidgets_BeginResizablePanel(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Dimensions *size, ClayWidgets_ResizableOptions options);
 void ClayWidgets_EndResizablePanel(ClayWidgets_Context *ctx);
 
+// A standalone handle. The caller owns layout of both sides. Positive units
+// grow toward the right/bottom, negative units resize the trailing pane.
+typedef struct ClayWidgets_DividerOptions {
+    float minValue, maxValue, unitsPerPixel, keyStep;
+    float thickness, gripLength;
+    bool horizontal, resetOnRightClick;
+    float resetValue;
+    Clay_FloatingElementConfig floating;
+} ClayWidgets_DividerOptions;
+bool ClayWidgets_Divider(ClayWidgets_Context *ctx, Clay_ElementId id, float *value, ClayWidgets_DividerOptions options);
+
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
+
+typedef struct ClayWidgets__DividerDrag { float start, value; } ClayWidgets__DividerDrag;
+
+bool ClayWidgets_Divider(ClayWidgets_Context *ctx, Clay_ElementId id, float *value, ClayWidgets_DividerOptions options) {
+    if (!ctx || !value) return false;
+    bool over = ClayWidgets_Hovered(ctx, id);
+    bool focused = ClayWidgets_RegisterNavigation(ctx, id, over);
+    bool horizontal = options.horizontal;
+    float pointer = horizontal ? ctx->input.mouseY : ctx->input.mouseX;
+    float scale = options.unitsPerPixel ? options.unitsPerPixel : 1.0f;
+    float step = (options.keyStep > 0 ? options.keyStep : fabsf(scale) * 10) * (scale < 0 ? -1 : 1);
+    float lo = options.minValue, hi = fmaxf(lo, options.maxValue);
+    float next = isfinite(*value) ? *value : lo;
+    ClayWidgets__DividerDrag *drag = (ClayWidgets__DividerDrag *)ClayWidgets_GetState(ctx, id.id, sizeof(*drag));
+    if (drag && over && ctx->input.pointerPressed) {
+        ClayWidgets_CapturePointer(ctx, id);
+        drag->start = pointer;
+        drag->value = ClayWidgets__Clamp(next, lo, hi);
+    }
+    bool held = drag && ClayWidgets_IsDragging(ctx, id);
+    if (held) next = drag->value + (pointer - drag->start) * scale;
+    if (over || held) ClayWidgets_SetCursor(ctx, horizontal ? CLAY_WIDGETS_CURSOR_RESIZE_Y : CLAY_WIDGETS_CURSOR_RESIZE_X);
+    if (focused) {
+        if (horizontal ? ctx->input.keyUp : ctx->input.keyLeft) next -= step;
+        if (horizontal ? ctx->input.keyDown : ctx->input.keyRight) next += step;
+        if (ctx->input.keyHome) next = scale > 0 ? lo : hi;
+        if (ctx->input.keyEnd) next = scale > 0 ? hi : lo;
+    }
+    if (over && options.resetOnRightClick && ctx->input.pointerRightPressed) next = options.resetValue;
+    next = ClayWidgets__Clamp(next, lo, hi);
+    float width = options.thickness > 0 ? options.thickness : 8;
+    float length = options.gripLength > 0 ? options.gripLength : 36;
+    CLAY(id, {
+        .layout = {
+            .sizing = { .width = horizontal ? CLAY_SIZING_GROW(0) : CLAY_SIZING_FIXED(width),
+                        .height = horizontal ? CLAY_SIZING_FIXED(width) : CLAY_SIZING_GROW(0) },
+            .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
+        },
+        .floating = options.floating,
+    }) {
+        CLAY_AUTO_ID({
+            .layout = { .sizing = { .width = CLAY_SIZING_FIXED(horizontal ? length : 2),
+                                    .height = CLAY_SIZING_FIXED(horizontal ? 2 : length) } },
+            .backgroundColor = focused ? ctx->theme.focusRingColor
+                : (over || held ? ctx->theme.accentColor : ctx->theme.borderColor),
+        }) {}
+    }
+    if (ctx->disabledDepth || next == *value) return false;
+    *value = next;
+    return true;
+}
+
 bool ClayWidgets_BeginSplit(ClayWidgets_Context *ctx, Clay_ElementId id, float *ratio, ClayWidgets_SplitOptions options) {
     if (!ctx || !ratio || ctx->splitDepth >= CLAY_WIDGETS_MAX_SPLIT_NESTING) return false;
     // Remembered for NextSplit, which draws the divider between the panes.
@@ -30,8 +93,8 @@ bool ClayWidgets_BeginSplit(ClayWidgets_Context *ctx, Clay_ElementId id, float *
     float high = extent > 6 ? 1 - (options.minSecond + 6) / extent : 0.95f;
     low = ClayWidgets__Clamp(low,0,1); high = ClayWidgets__Clamp(high,low,1);
     if (!isfinite(*ratio)) *ratio = 0.5f;
-    bool over = ClayWidgets__Hovered(ctx, divider);
-    bool focused = ClayWidgets__RegisterFocusable(ctx, divider, over);
+    bool over = ClayWidgets_Hovered(ctx, divider);
+    bool focused = ClayWidgets_RegisterNavigation(ctx, divider, over);
     if (ctx->input.pointerPressed && over) ClayWidgets__CapturePointer(ctx, divider.id);
     if (!ctx->disabledDepth && ctx->activeId == divider.id && ctx->input.pointerDown && extent > 6) {
         *ratio = ((options.vertical ? ctx->input.mouseY - box.boundingBox.y : ctx->input.mouseX - box.boundingBox.x) - 3) / extent;
@@ -43,7 +106,7 @@ bool ClayWidgets_BeginSplit(ClayWidgets_Context *ctx, Clay_ElementId id, float *
         if (ctx->input.keyEnd) *ratio = high;
     }
     *ratio = ClayWidgets__Clamp(*ratio,low,high);
-    if (over || ctx->activeId == divider.id) ClayWidgets__SetCursor(ctx, options.vertical ? CLAY_WIDGETS_CURSOR_RESIZE_Y : CLAY_WIDGETS_CURSOR_RESIZE_X);
+    if (over || ctx->activeId == divider.id) ClayWidgets_SetCursor(ctx, options.vertical ? CLAY_WIDGETS_CURSOR_RESIZE_Y : CLAY_WIDGETS_CURSOR_RESIZE_X);
     ClayWidgets__BeginElement(id, CLAY__INIT(Clay_ElementDeclaration) { .layout = { .sizing = options.sizing,
         .layoutDirection = options.vertical ? CLAY_TOP_TO_BOTTOM : CLAY_LEFT_TO_RIGHT } });
     ClayWidgets__BeginElement(ClayWidgets__ChildId(id,CLAY_STRING("FirstPane"),0), CLAY__INIT(Clay_ElementDeclaration) { .layout = {
@@ -83,15 +146,15 @@ bool ClayWidgets_BeginResizablePanel(ClayWidgets_Context *ctx, Clay_ElementId id
     if (!ctx || !size) return false;
     Clay_ElementId handle = ClayWidgets__ChildId(id,CLAY_STRING("PanelResize"),0);
     ClayWidgets__ResizeState *state = (ClayWidgets__ResizeState *)ClayWidgets_GetState(ctx,handle.id,sizeof(ClayWidgets__ResizeState));
-    bool over = ClayWidgets__Hovered(ctx, handle);
-    bool focused = ClayWidgets__RegisterFocusable(ctx,handle,over);
-    if (over) ClayWidgets__SetCursor(ctx,CLAY_WIDGETS_CURSOR_RESIZE_XY);
+    bool over = ClayWidgets_Hovered(ctx, handle);
+    bool focused = ClayWidgets_RegisterNavigation(ctx,handle,over);
+    if (over) ClayWidgets_SetCursor(ctx,CLAY_WIDGETS_CURSOR_RESIZE_XY);
     if (state && ctx->input.pointerPressed && over) {
         ClayWidgets__CapturePointer(ctx, handle.id); state->x=ctx->input.mouseX; state->y=ctx->input.mouseY; state->w=size->width; state->h=size->height;
     }
     if (state && !ctx->disabledDepth && ctx->activeId==handle.id && ctx->input.pointerDown) {
         size->width=state->w+ctx->input.mouseX-state->x; size->height=state->h+ctx->input.mouseY-state->y;
-        ClayWidgets__SetCursor(ctx,CLAY_WIDGETS_CURSOR_RESIZE_XY);
+        ClayWidgets_SetCursor(ctx,CLAY_WIDGETS_CURSOR_RESIZE_XY);
     }
     if (focused) {
         if (ctx->input.keyLeft) size->width-=10;

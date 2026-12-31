@@ -39,11 +39,6 @@ namespace {
 
 // Bridge raylib's clipboard to the widget library so text inputs support
 // copy/cut/paste (Ctrl+C/X/V).
-const char *GetClipboardTextForWidgets(void *) {
-    const char *text = GetClipboardText();
-    return text ? text : "";
-}
-
 bool SetClipboardTextForWidgets(const char *text, void *) {
     SetClipboardText(text);
     return true;
@@ -229,7 +224,7 @@ int main(int argc, char **argv) {
     ClayWidgets_Theme theme = ClayWidgets_DefaultTheme();
     ClayWidgets_Init(&ui, theme);
     ClayWidgets_SetMeasureTextFunction(&ui, MeasureTextRaylib, &fontCache);
-    ClayWidgets_SetClipboardFunctions(&ui, GetClipboardTextForWidgets, SetClipboardTextForWidgets, nullptr);
+    ClayWidgets_SetClipboardFunctions(&ui, ClayWidgets_RaylibClipboardText, SetClipboardTextForWidgets, nullptr);
 
     DemoState demo;
     SeedTasks(demo);
@@ -253,61 +248,12 @@ int main(int argc, char **argv) {
 
     bool quit = false;
     auto frameStep = [&]() {
-        float dt = GetFrameTime();
-
         demo.scratchUsed = 0;
         ApplyPendingTaskEdits(demo);
 
-        char frameUtf8[64] = {};
-        int frameUtf8Len = 0;
-        for (;;) {
-            int codepoint = GetCharPressed();
-            if (codepoint == 0) {
-                break;
-            }
-            AppendUtf8FromCodepoint(frameUtf8, frameUtf8Len, static_cast<int>(sizeof(frameUtf8) - 1), codepoint);
-        }
-        frameUtf8[frameUtf8Len] = '\0';
-
-        ClayWidgets_Input input = {};
-        input.mouseX = static_cast<float>(GetMouseX());
-        input.mouseY = static_cast<float>(GetMouseY());
-        input.pointerDown = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
-        input.pointerPressed = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-        input.pointerReleased = IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
-        input.pointerRightPressed = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
-        input.deltaTime = dt;
-        input.textUtf8 = frameUtf8;
-        input.textUtf8Length = frameUtf8Len;
-        // Editing and navigation keys honor OS key repeat (raylib reports
-        // repeats separately), so holding Backspace keeps deleting just like
-        // held character keys keep typing.
-        auto keyRepeat = [](int key) { return IsKeyPressed(key) || IsKeyPressedRepeat(key); };
-        input.keyBackspace = keyRepeat(KEY_BACKSPACE);
-        input.keyDelete = keyRepeat(KEY_DELETE);
-        input.keyHome = IsKeyPressed(KEY_HOME);
-        input.keyEnd = IsKeyPressed(KEY_END);
-        input.keyLeft = keyRepeat(KEY_LEFT);
-        input.keyRight = keyRepeat(KEY_RIGHT);
-        input.keyUp = keyRepeat(KEY_UP);
-        input.keyDown = keyRepeat(KEY_DOWN);
-        input.keyEnter = IsKeyPressed(KEY_ENTER);
-        input.keySpace = IsKeyPressed(KEY_SPACE);
-        input.keyEscape = IsKeyPressed(KEY_ESCAPE);
-        input.keyTab = keyRepeat(KEY_TAB);
-        bool ctrlDown = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
-        input.controlDown = ctrlDown;
-        input.keyUndo = ctrlDown && IsKeyPressed(KEY_Z) && !(IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT));
-        input.keyRedo = ctrlDown && (IsKeyPressed(KEY_Y) || ((IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)) && IsKeyPressed(KEY_Z)));
-        input.keySelectAll = ctrlDown && IsKeyPressed(KEY_A);
-        input.keyCopy = ctrlDown && IsKeyPressed(KEY_C);
-        input.keyCut = ctrlDown && IsKeyPressed(KEY_X);
-        input.keyPaste = ctrlDown && (IsKeyPressed(KEY_V) || IsKeyPressedRepeat(KEY_V));
-        input.shiftDown = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
-        input.altDown = IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT);
-        for (int key = GetKeyPressed(); key != KEY_NULL; key = GetKeyPressed()) {
-            if (key < KEY_LEFT_SHIFT || key > KEY_RIGHT_SUPER) input.shortcutKey = key;
-        }
+        char frameUtf8[65];
+        constexpr float wheelSensitivity = 3.0f;
+        ClayWidgets_Input input = ClayWidgets_RaylibInput(frameUtf8, wheelSensitivity);
 
         // Screenshot harness: inject a synthetic pointer so hover/press states can
         // be captured. pointerPressed fires only on the first frame it is held.
@@ -344,15 +290,11 @@ int main(int argc, char **argv) {
             input.pointerReleased = false;
             input.pointerRightPressed = false;
         }
-        Vector2 wheel = GetMouseWheelMoveV();
         if (shotPath && forceScrollY != 0.0f) {
             // Feed the wheel delta on every frame but the last, so the panel has
             // settled by the time the screenshot is taken.
-            wheel.y = (shotFrameCounter < shotFrames - 1) ? forceScrollY : 0.0f;
+            input.scrollY = (shotFrameCounter < shotFrames - 1) ? forceScrollY * wheelSensitivity : 0.0f;
         }
-        constexpr float wheelSensitivity = 3.0f; // 30 logical pixels per wheel notch.
-        input.scrollX = wheel.x * wheelSensitivity;
-        input.scrollY = wheel.y * wheelSensitivity;
 
         ui.theme = ClayWidgets_ThemeFromPreset((ClayWidgets_ThemePreset)demo.themePreset);
         const bool classic = demo.themePreset == CLAY_WIDGETS_THEME_PRESET_WIN95;
@@ -433,17 +375,7 @@ int main(int argc, char **argv) {
 
         Clay_RenderCommandArray commands = ClayWidgets_EndFrame(&ui);
 
-        // Reflect the hovered widget's cursor hint: hand over click targets,
-        // I-beam over editable text, arrow otherwise.
-        int cursor = MOUSE_CURSOR_DEFAULT;
-        switch (ClayWidgets_GetCursor(&ui)) {
-            case CLAY_WIDGETS_CURSOR_POINTER: cursor = MOUSE_CURSOR_POINTING_HAND; break;
-            case CLAY_WIDGETS_CURSOR_TEXT: cursor = MOUSE_CURSOR_IBEAM; break;
-            case CLAY_WIDGETS_CURSOR_RESIZE_X: cursor = MOUSE_CURSOR_RESIZE_EW; break;
-            case CLAY_WIDGETS_CURSOR_RESIZE_Y: cursor = MOUSE_CURSOR_RESIZE_NS; break;
-            case CLAY_WIDGETS_CURSOR_RESIZE_XY: cursor = MOUSE_CURSOR_RESIZE_NWSE; break;
-            default: break;
-        }
+        int cursor = ClayWidgets_RaylibCursor(ClayWidgets_GetCursor(&ui));
 #ifndef __EMSCRIPTEN__
         if (!shotPath) cursor = UpdateWindowFrame(ui, cursor);
 #endif

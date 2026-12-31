@@ -37,7 +37,7 @@ static ClayWidgets_Theme ClayWidgets__BuildTheme(
     Clay_Color pressedColor,
     Clay_Color focusRingColor
 ) {
-    ClayWidgets_Theme theme;
+    ClayWidgets_Theme theme = {0};
     theme.textColor = textColor;
     theme.textMutedColor = textMutedColor;
     theme.surfaceColor = surfaceColor;

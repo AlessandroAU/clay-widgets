@@ -326,6 +326,10 @@ typedef struct ClayWidgets_Theme {
     uint16_t fontSizeSmall;
 
     ClayWidgets_Spacing spacing;
+
+    // Optional flat-theme mark, borrowed for as long as the theme is used.
+    Clay_String checkGlyph;
+    uint16_t checkFont, checkFontSize, checkboxSize;
 } ClayWidgets_Theme;
 
 // One entry of the generic per-widget state pool: a POD block keyed by element
@@ -421,6 +425,8 @@ typedef struct ClayWidgets_Context {
     uint32_t activeDeclaredId; // capture owner seen by interaction handling this frame
     uint32_t releasedActiveId;
     uint32_t focusedId;
+    uint32_t navigationId; // focused control using arrow keys this frame
+    uint32_t declaredEditorId;
     uint32_t focusOrder[CLAY_WIDGETS_MAX_FOCUSABLES];
     int32_t focusCount;
 
@@ -550,6 +556,8 @@ typedef struct ClayWidgets_SliderOptions {
     int32_t valueDecimals; // decimals for the value text; <= 0 = auto from step/range
     bool disabled;         // inert: no focus, pointer or keyboard interaction
     bool showThumb;        // thin track and a visible handle; the pointer target keeps the full height
+    bool resetOnDoubleClick;
+    float resetValue;
 } ClayWidgets_SliderOptions;
 
 typedef struct ClayWidgets_StepperOptions {
@@ -608,6 +616,7 @@ typedef struct ClayWidgets_ScrollPanelOptions {
 #include "progress-bar.h"
 #include "text-input.h"
 #include "number-input.h"
+#include "decimal-input.h"
 #include "text-area.h"
 #include "combo.h"
 #include "listbox.h"
@@ -624,10 +633,31 @@ typedef struct ClayWidgets_ScrollPanelOptions {
 #include "scroll-panel.h"
 #include "color-picker.h"
 #include "collection.h"
+#include "virtual-rows.h"
 #include "split-pane.h"
 
 #ifdef __cplusplus
 }
+
+// The callback runs synchronously and can capture host state by reference.
+template <typename Draw>
+inline void ClayWidgets_VirtualRows(ClayWidgets_Context *ctx, Clay_ElementId id, int32_t count,
+    ClayWidgets_RowMeasure *cache, ClayWidgets_VirtualRowsOptions options, Draw draw) {
+    ClayWidgets_VirtualRows(ctx, id, count, cache,
+        [](ClayWidgets_Context *, int32_t index, void *data) { (*static_cast<Draw *>(data))(index); },
+        &draw, options);
+}
+
+// Lexical theme override. Keep disabled scopes balanced inside the guard.
+class ClayWidgets_ThemeScope {
+    ClayWidgets_Context &context;
+public:
+    const ClayWidgets_Theme original;
+    explicit ClayWidgets_ThemeScope(ClayWidgets_Context &ctx) : context(ctx), original(ctx.theme) {}
+    ~ClayWidgets_ThemeScope() { context.theme = original; }
+    ClayWidgets_ThemeScope(const ClayWidgets_ThemeScope &) = delete;
+    ClayWidgets_ThemeScope &operator=(const ClayWidgets_ThemeScope &) = delete;
+};
 #endif
 
 #endif

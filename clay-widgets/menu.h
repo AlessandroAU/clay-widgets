@@ -108,11 +108,11 @@ bool ClayWidgets_BeginMenu(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Str
         }
     }
 
-    bool overTrigger = ClayWidgets__Hovered(ctx, id);
+    bool overTrigger = ClayWidgets_Hovered(ctx, id);
     if (overTrigger) {
-        ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
+        ClayWidgets_SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
     }
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, overTrigger);
+    bool focused = ClayWidgets_RegisterFocusable(ctx, id, overTrigger);
     if (focused && (ClayWidgets__ActivateFocused(ctx, id) || ctx->input.keyDown)) {
         ClayWidgets__OpenPopup(ctx, id, id.id);
     }
@@ -192,7 +192,7 @@ static bool ClayWidgets__MenuRow(ClayWidgets_Context *ctx, Clay_ElementId id, Cl
     if (!disabled && ctx->menuOpening && ctx->menuItemCount == 0) {
         ctx->focusedId = id.id; // a menu opens with its first item focused
     }
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, interaction.over);
+    bool focused = ClayWidgets_RegisterFocusable(ctx, id, interaction.over);
     if (!disabled) {
         if (ctx->menuItemCount < CLAY_WIDGETS_MAX_FOCUSABLES) ctx->menuItems[ctx->menuItemCount++] = id.id;
         if (!ctx->menuOpening && ClayWidgets__ActivateFocused(ctx, id)) clicked = true;

@@ -75,6 +75,11 @@ static void DrawGalleryView(ClayWidgets_Context &ui, DemoState &s, DemoIcons &ic
                 ClayWidgets_ProgressBar(&ui, CLAY_ID("GalleryVolumeBar"), s.volume,
                     FormatString(s, "Volume %d%%", static_cast<int>(std::lround(s.volume * 100.0f))));
 
+                ClayWidgets_Label(&ui, CLAY_STRING("Gain (double-click to reset)"));
+                ClayWidgets_SliderInput(&ui, CLAY_ID("GalleryGain"), &s.gain,
+                    {.number = {.minValue=0, .maxValue=2, .step=.05, .decimals=2, .commitOnBlur=true},
+                     .resetText=CLAY_STRING("R"), .resetValue=1});
+
                 ClayWidgets_Label(&ui, CLAY_STRING("Stepper"));
                 ClayWidgets_Stepper(&ui, CLAY_ID("GalleryRetry"), &s.retryCount,
                     ClayWidgets_StepperOptions{0, 10, 1});

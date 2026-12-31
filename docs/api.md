@@ -146,6 +146,28 @@ Editing and navigation keys should honor OS key repeat so held keys keep acting.
 `keyTab` with `shiftDown` traverses focus backwards; `controlDown` drives word
 navigation and additive selection.
 
+### Raylib input
+
+Include `backends/raylib/clay-raylib-input.h` or the raylib renderer.
+Read once per frame. The adapter drains the key and character queues,
+honors editing and navigation repeats, and borrows the UTF-8 buffer through
+the frame. The optional second argument scales wheel movement (default 3).
+Apply any application timing limits or input overrides before BeginFrame.
+
+```cpp
+char typed[65];
+ClayWidgets_Input input = ClayWidgets_RaylibInput(typed);
+ClayWidgets_BeginFrame(&ui, input, dimensions, false);
+// Declare the interface.
+auto commands = ClayWidgets_EndFrame(&ui);
+SetMouseCursor(ClayWidgets_RaylibCursor(ClayWidgets_GetCursor(&ui)));
+```
+
+`ClayWidgets_RaylibClipboardText` can serve as the read callback for
+`ClayWidgets_SetClipboardFunctions`. Supply a write callback that returns
+false on failure so a failed cut preserves the selection. Raylib's
+`SetClipboardText` has no return status.
+
 ## Theming
 
 `ClayWidgets_Theme` is a plain struct on the context - assign `ui.theme` at any
@@ -162,6 +184,15 @@ and its text), the
 `radiusSm`/`radiusMd` corner radii, font ids (`fontBody`, `fontHeading`,
 `fontMono`), font sizes (`fontSizeBody`, `fontSizeHeading`, `fontSizeSmall`) and
 a `spacing` scale (`xs`, `sm`, `md`, `lg`).
+
+In C++, create a `ClayWidgets_ThemeScope scope(ui)` before making local
+changes to `ui.theme`. Its `original` member holds the saved theme. Leaving
+the scope restores all settings, including after an early return.
+
+Set `theme.checkboxSize` to override the box size in pixels. A flat theme can
+supply a custom `checkGlyph` with `checkFont` and `checkFontSize`. Keep the
+glyph string alive for the lifetime of the theme. Zero-initialized settings
+preserve the built-in appearance.
 
 ### 3D edges and drop shadows
 
@@ -283,7 +314,9 @@ ClayWidgets_EndDisabled(&ui);
 ```
 
 `ClayWidgets_SliderOptions` is `{minValue, maxValue, step, showValue,
-valueDecimals, disabled, showThumb}`; `valueDecimals <= 0` derives the precision
+valueDecimals, disabled, showThumb, resetOnDoubleClick, resetValue}`.
+Enable `resetOnDoubleClick` to restore `resetValue` by double-clicking
+the track. `valueDecimals <= 0` derives the precision
 from the step and range. `showThumb` draws a thin track with a round handle
 instead of a filled bar, keeping the full-height pointer target. A focused slider steps with Left/Right (by `step`, or 1% of the
 range) and jumps with Home/End. `ClayWidgets_StepperOptions` is
@@ -312,6 +345,36 @@ immediately. Enter or loss of focus clamps out-of-range drafts; empty or sign-on
 drafts revert to the current value. Escape resets the draft. Non-numeric edits
 are rejected. External value changes refresh the text; disabled fields never
 modify the value. Returns true when the caller's value changes.
+
+### Decimal fields and slider inputs
+
+```c
+bool ClayWidgets_DecimalInput(ClayWidgets_Context *ctx, Clay_ElementId id,
+    Clay_String label, double *value, ClayWidgets_DecimalOptions options);
+bool ClayWidgets_SliderInput(ClayWidgets_Context *ctx, Clay_ElementId id,
+    double *value, ClayWidgets_SliderInputOptions options);
+```
+
+`DecimalInput` retains a draft across frames. Enter commits, Escape cancels,
+and Up/Down step the current value. Invalid or non-finite text leaves the
+value unchanged. Set `commitOnBlur` to apply edits on focus loss and
+`blurOnSubmit` to release focus after Enter. Specify an inclusive range,
+`decimals` from 0 to 15 and a nonnegative `step`. Zero allows free entry
+at the chosen precision. Positive steps start at `minValue`, with halfway
+values rounding toward the higher tick. Both controls report value changes.
+
+`SliderInput` combines the field with a float slider. Choose a range and
+step that the track can represent. Supplying `resetText` adds a reset
+button and enables double-click reset. Set `resetValue` to a valid step.
+Optional `fieldId` and `resetId` allow attaching tooltips or requesting
+focus. The field and reset button also accept font overrides.
+
+```cpp
+ClayWidgets_SliderInput(&ui, CLAY_ID("Gain"), &gain, {
+    .number = {.minValue = 0, .maxValue = 2, .step = 0.1, .decimals = 1},
+    .fieldWidth = 64, .resetText = CLAY_STRING("R"), .resetValue = 1
+});
+```
 
 ### Colour picker
 
@@ -551,6 +614,45 @@ ClayWidgets_DataTable(&ui, tableId, columns, 2, count, taskText, compareTasks,
     tasks, order, selection, &state, options, cells);
 ```
 
+### Custom virtual rows
+
+```c
+void ClayWidgets_VirtualRows(ClayWidgets_Context *ctx, Clay_ElementId id, int32_t count,
+    ClayWidgets_RowMeasure *cache, ClayWidgets_DrawRowFunction draw, void *data,
+    ClayWidgets_VirtualRowsOptions options);
+```
+
+Use `VirtualRows` for interactive rows such as cards of varying heights. It
+owns a scroll panel. Give the panel a bounded height and place it outside
+other scroll panels. The callback `draw(ctx, index, data)` runs synchronously
+for visible rows and a small margin. Give child controls stable IDs and defer
+insertions, removals and reordering until the call returns.
+
+Pass `NULL` for fixed heights or retain one zero-initialized `RowMeasure`
+per row. With a cache, `rowHeight` estimates unseen rows. The widget measures
+rendered rows on the next frame. It rebuilds cumulative heights when the
+count, width, gap or estimate changes. Set `invalidate` for one frame after
+reordering or changing off-screen sizes. Set `reveal` with a zero-based
+`revealIndex` to scroll a row into view once the viewport is available.
+
+The C++ overload takes a callable with the row index as its only argument.
+
+```cpp
+// Keep measures in the view alongside the records.
+measures.resize(records.size());
+int remove = -1;
+ClayWidgets_VirtualRows(&ui, CLAY_ID("Jobs"), (int)records.size(), measures.data(),
+    {.panel = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(320)}, .rowHeight = 72},
+    [&](int i) {
+        auto &job = records[i];
+        ClayWidgets_BeginCard(&ui, CLAY_IDI("Job", job.id), job.title, {});
+        if (ClayWidgets_Button(&ui, CLAY_IDI("Remove", job.id), CLAY_STRING("Remove"), {}))
+            remove = i;
+        ClayWidgets_EndCard(&ui);
+    });
+if (remove >= 0) records.erase(records.begin() + remove);
+```
+
 ## Containers and panels
 
 ```c
@@ -612,6 +714,17 @@ split. Splits nest up to `CLAY_WIDGETS_MAX_SPLIT_NESTING` (8) deep, and a
 takes caller-owned dimensions with min/max constraints and resizes from its
 corner handle by pointer or arrow keys. These are layout panels - not native
 movable windows, and not a docking system.
+
+### Standalone dividers
+
+`ClayWidgets_Divider(ctx, id, &value, options)` draws a focusable handle
+and returns true on change. Use it when the application lays out the panes.
+Set `minValue`, `maxValue` and the signed `unitsPerPixel`. A trailing panel
+uses `-1` for its width in pixels. A ratio uses `1 / availableWidth`.
+Set `horizontal` for a handle moving up and down. Arrows move by `keyStep`
+(default ten pixels in value units), and Home/End move to the limits.
+`resetOnRightClick` restores `resetValue`. The handle also accepts
+`thickness`, `gripLength` and a Clay `floating` configuration.
 
 ## Overlays, focus and disabled groups
 
@@ -700,6 +813,29 @@ using its own key codes. Zero means no shortcut. The shortcut's `control`,
 actions available in the current view. The first enabled match consumes the
 press. Focused editors, IME composition, menus, combos and modal dialogs take
 precedence over application shortcuts.
+
+For a command with no button or menu item, `ClayWidgets_TakeShortcut(ctx,
+shortcut)` checks the same conditions and consumes the first matching key.
+
+### Custom interactions
+
+`ClayWidgets_InteractButton(ctx, id)` returns `over`, `focused`, `active`
+and `clicked`. It handles pointer capture and keyboard activation. Draw
+the element with that ID and describe it with `ClayWidgets_Semantic`.
+
+For custom handles, use `ClayWidgets_Hovered` and register the ID with
+`ClayWidgets_RegisterFocusable(ctx, id, over)` or `ClayWidgets_RegisterNavigation`
+if it takes arrow keys. On press call `ClayWidgets_CapturePointer`. Check
+`ClayWidgets_IsDragging` while held and use `ClayWidgets_SetCursor` for
+feedback. Non-focusable drags need `ClayWidgets_KeepPointerCapture` each
+frame they remain visible.
+
+After declaring controls, `ClayWidgets_HasNavigationFocus` tells the host
+when to leave arrow keys to the focused widget. `ClayWidgets_IsEditing`
+reports editor focus. EndFrame retires a focused editor that disappeared.
+`ClayWidgets_ClearFocus` explicitly releases keyboard focus.
+
+### Tooltips and toasts
 
 Tooltips attach to an already-declared anchor by id, so emit them after the
 anchor element closes while its parent is still open. They appear after the

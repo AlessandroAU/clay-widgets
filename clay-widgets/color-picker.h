@@ -89,8 +89,8 @@ static bool ClayWidgets__ColorDrag(ClayWidgets_Context *ctx, Clay_ElementId id,
         return false;
     }
     bool over = Clay_PointerOver(id);
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, over);
-    if (over || ctx->activeId == id.id) ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
+    bool focused = ClayWidgets_RegisterNavigation(ctx, id, over);
+    if (over || ctx->activeId == id.id) ClayWidgets_SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
     float beforeX = *x, beforeY = *y;
     if (over && ctx->input.pointerPressed) ClayWidgets__CapturePointer(ctx, id.id);
     if (ctx->activeId == id.id && ctx->input.pointerDown) {
@@ -146,7 +146,7 @@ static void ClayWidgets__ColorPalette(ClayWidgets_Context *ctx, Clay_ElementId i
         0x000000,0x808000,0x808040,0x808080,0x408080,0xc0c0c0,0x400040,0xffffff,
     };
     Clay_ElementId paletteId = ClayWidgets__ChildId(id, CLAY_STRING("Palette"), 0);
-    bool focused = ClayWidgets__RegisterFocusable(ctx, paletteId, false);
+    bool focused = ClayWidgets_RegisterNavigation(ctx, paletteId, false);
     if (focused) {
         int index = state->paletteIndex;
         if (ctx->input.keyLeft && index % CLAY_WIDGETS__COLOR_PALETTE_COLUMNS > 0) --index;

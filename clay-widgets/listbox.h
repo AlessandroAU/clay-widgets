@@ -36,7 +36,7 @@ bool ClayWidgets_ListBox(
         return false;
     }
 
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, ClayWidgets__Hovered(ctx, id));
+    bool focused = ClayWidgets_RegisterNavigation(ctx, id, ClayWidgets_Hovered(ctx, id));
     int32_t initial = *selectedIndex;
     *selectedIndex = ClayWidgets__MaxI32(-1, ClayWidgets__MinI32(*selectedIndex, itemCount - 1));
 
@@ -73,7 +73,7 @@ bool ClayWidgets_ListBox(
     }) {
         for (int32_t i = 0; i < itemCount; i++) {
             Clay_ElementId rowId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsListBoxItem"), i);
-            ClayWidgets__RowColors colors = ClayWidgets__RowColorsFor(ctx, i == *selectedIndex, ClayWidgets__Hovered(ctx, rowId));
+            ClayWidgets__RowColors colors = ClayWidgets__RowColorsFor(ctx, i == *selectedIndex, ClayWidgets_Hovered(ctx, rowId));
 
             // The first and last rows sit on the box's rounded corners; inset by
             // the box's own padding, the arc they have to follow is that much

@@ -23,6 +23,8 @@ bool ClayWidgets_ActionButton(ClayWidgets_Context *ctx, Clay_ElementId id, const
     ClayWidgets_ButtonOptions options);
 bool ClayWidgets_ActionMenuItem(ClayWidgets_Context *ctx, Clay_ElementId id, const ClayWidgets_Action *action);
 // Dispatch application shortcuts after declaring widgets and overlays, before EndFrame.
+// For a command without a button, take a shortcut directly with the same input rules.
+bool ClayWidgets_TakeShortcut(ClayWidgets_Context *ctx, ClayWidgets_Shortcut key);
 bool ClayWidgets_ActionShortcut(ClayWidgets_Context *ctx, const ClayWidgets_Action *action);
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
@@ -47,12 +49,17 @@ bool ClayWidgets_ActionMenuItem(ClayWidgets_Context *ctx, Clay_ElementId id, con
     return chosen && ClayWidgets__InvokeAction(ctx, action);
 }
 
+bool ClayWidgets_TakeShortcut(ClayWidgets_Context *ctx, ClayWidgets_Shortcut key) {
+    if (!ctx || ctx->disabledDepth || ctx->shortcutsBlocked || ctx->input.compositionLength > 0) return false;
+    if (!key.key || key.key != ctx->input.shortcutKey || key.control != ctx->input.controlDown
+        || key.shift != ctx->input.shiftDown || key.alt != ctx->input.altDown) return false;
+    ctx->input.shortcutKey = 0;
+    return true;
+}
+
 bool ClayWidgets_ActionShortcut(ClayWidgets_Context *ctx, const ClayWidgets_Action *action) {
-    if (!ctx || !action || !action->invoke || action->disabled || ctx->disabledDepth || ctx->shortcutsBlocked
-        || ctx->input.compositionLength > 0) return false;
-    const ClayWidgets_Shortcut *key = &action->shortcut;
-    return key->key && key->key == ctx->input.shortcutKey && key->control == ctx->input.controlDown
-        && key->shift == ctx->input.shiftDown && key->alt == ctx->input.altDown && ClayWidgets__InvokeAction(ctx, action);
+    return action && action->invoke && !action->disabled && ClayWidgets_TakeShortcut(ctx, action->shortcut)
+        && ClayWidgets__InvokeAction(ctx, action);
 }
 #endif
 #endif

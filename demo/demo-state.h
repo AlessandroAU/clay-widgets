@@ -212,6 +212,7 @@ struct DemoState {
     bool telemetryLocked = true; // shown via a disabled checkbox
     int32_t quality = 2;         // radio values 1..3
     float volume = 0.4f;
+    double gain = 1.0;
     int32_t density = 1;
     int32_t retryCount = 3;
     char galleryText[128] = "";

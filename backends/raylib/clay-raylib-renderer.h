@@ -19,6 +19,7 @@
 #include "clay.h"
 #include "clay-widgets/widgets.h"
 #include "raylib.h"
+#include "clay-raylib-input.h"
 #include "rlgl.h"
 
 // Gamma-correct the text atlas so anti-aliased edges aren't composited too light
@@ -91,18 +92,6 @@ static Color MixOverlay(Color base, Color overlay) {
         base.a,
     };
     return out;
-}
-
-static void AppendUtf8FromCodepoint(char *buffer, int &length, int maxLength, int codepoint) {
-    if (!buffer || length < 0 || length > maxLength || codepoint < 0 || codepoint > 0x10FFFF
-        || (codepoint >= 0xD800 && codepoint <= 0xDFFF)) return;
-
-    int bytes;
-    const char *encoded = CodepointToUTF8(codepoint, &bytes);
-    if (bytes <= maxLength - length) {
-        std::memcpy(buffer + length, encoded, bytes);
-        length += bytes;
-    }
 }
 
 // A raylib Font bakes every glyph into one texture at a single pixel size; then

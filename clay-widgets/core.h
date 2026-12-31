@@ -104,6 +104,28 @@ void ClayWidgets_Semantic(ClayWidgets_Context *ctx, ClayWidgets_SemanticNode nod
 // Move keyboard focus to a widget the next time it is declared.
 void ClayWidgets_RequestFocus(ClayWidgets_Context *ctx, Clay_ElementId id);
 
+// Custom controls can use the same interaction rules as built-in widgets.
+// Call RegisterFocusable once per Tab stop. It also renews pointer capture.
+// For a non-focusable drag, call KeepPointerCapture every frame it exists.
+bool ClayWidgets_Hovered(const ClayWidgets_Context *ctx, Clay_ElementId id);
+bool ClayWidgets_RegisterFocusable(ClayWidgets_Context *ctx, Clay_ElementId id, bool over);
+void ClayWidgets_CapturePointer(ClayWidgets_Context *ctx, Clay_ElementId id);
+void ClayWidgets_KeepPointerCapture(ClayWidgets_Context *ctx, Clay_ElementId id);
+bool ClayWidgets_IsDragging(const ClayWidgets_Context *ctx, Clay_ElementId id);
+void ClayWidgets_SetCursor(ClayWidgets_Context *ctx, ClayWidgets_Cursor cursor);
+void ClayWidgets_ClearFocus(ClayWidgets_Context *ctx);
+bool ClayWidgets_IsEditing(const ClayWidgets_Context *ctx);
+// Use this instead of RegisterFocusable for an arrow-key control.
+bool ClayWidgets_RegisterNavigation(ClayWidgets_Context *ctx, Clay_ElementId id, bool over);
+bool ClayWidgets_HasNavigationFocus(const ClayWidgets_Context *ctx);
+
+typedef struct ClayWidgets_Interaction {
+    bool over, focused, active, clicked;
+} ClayWidgets_Interaction;
+// Handles focus registration, press capture, release, Enter and Space. Draw the
+// element with this id and describe it with ClayWidgets_Semantic.
+ClayWidgets_Interaction ClayWidgets_InteractButton(ClayWidgets_Context *ctx, Clay_ElementId id);
+
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
 
 #include <math.h>
@@ -602,7 +624,7 @@ ClayWidgets_Cursor ClayWidgets_GetCursor(const ClayWidgets_Context *ctx) {
 // Called by widgets while hovered (or mid-drag) to request a cursor for this
 // frame. Later declarations overwrite earlier ones, so an overlay drawn on
 // top of a widget (a text area's scrollbar over its text) wins naturally.
-static void ClayWidgets__SetCursor(ClayWidgets_Context *ctx, ClayWidgets_Cursor cursor) {
+void ClayWidgets_SetCursor(ClayWidgets_Context *ctx, ClayWidgets_Cursor cursor) {
     if (ctx && !ctx->disabledDepth) {
         ctx->cursor = cursor;
     }
@@ -1012,8 +1034,8 @@ static void ClayWidgets__Reveal(const ClayWidgets_Context *ctx, Clay_ElementId i
     ClayWidgets__ScrollIntoView(item, ClayWidgets__CurrentScrollPanel(ctx));
 }
 // Keep capture tied to declared interaction, including invisible or clipped controls.
-static void ClayWidgets__KeepPointerCapture(ClayWidgets_Context *ctx, Clay_ElementId id) {
-    if (!ctx->disabledDepth && ctx->activeId == id.id) ctx->activeDeclaredId = id.id;
+void ClayWidgets_KeepPointerCapture(ClayWidgets_Context *ctx, Clay_ElementId id) {
+    if (ctx && !ctx->disabledDepth && ctx->activeId == id.id) ctx->activeDeclaredId = id.id;
 }
 
 static void ClayWidgets__CapturePointer(ClayWidgets_Context *ctx, uint32_t id) {
@@ -1021,7 +1043,7 @@ static void ClayWidgets__CapturePointer(ClayWidgets_Context *ctx, uint32_t id) {
     ctx->activeDeclaredId = id;
 }
 
-static bool ClayWidgets__RegisterFocusable(ClayWidgets_Context *ctx, Clay_ElementId id, bool over) {
+bool ClayWidgets_RegisterFocusable(ClayWidgets_Context *ctx, Clay_ElementId id, bool over) {
     if (!ctx) {
         return false;
     }
@@ -1036,7 +1058,7 @@ static bool ClayWidgets__RegisterFocusable(ClayWidgets_Context *ctx, Clay_Elemen
         return false;
     }
 
-    ClayWidgets__KeepPointerCapture(ctx, id);
+    ClayWidgets_KeepPointerCapture(ctx, id);
     if (ctx->focusCount < CLAY_WIDGETS_MAX_FOCUSABLES) {
         ctx->focusOrder[ctx->focusCount++] = id.id;
     } else {
@@ -1063,16 +1085,14 @@ static bool ClayWidgets__ActivateFocused(ClayWidgets_Context *ctx, Clay_ElementI
 
 // Pointer-over test for hover styling and hit testing: never true inside a
 // disabled scope, so a disabled widget can't light up under the pointer.
-static bool ClayWidgets__Hovered(const ClayWidgets_Context *ctx, Clay_ElementId id) {
-    return !ctx->disabledDepth && Clay_PointerOver(id);
+bool ClayWidgets_Hovered(const ClayWidgets_Context *ctx, Clay_ElementId id) {
+    return ctx && !ctx->disabledDepth && Clay_PointerOver(id);
 }
 
 // What the pointer and keyboard did to one element this frame. Every clickable
 // widget gets it from one of the two functions below, so hover, cursor, focus,
 // press capture and the disabled scope behave the same everywhere.
-typedef struct ClayWidgets__Interaction {
-    bool over, focused, active, clicked;
-} ClayWidgets__Interaction;
+typedef ClayWidgets_Interaction ClayWidgets__Interaction;
 
 // A control that owns its click: a button, check box, radio, tab, header.
 // It joins the Tab order, a press captures the pointer and focuses it, and it
@@ -1089,9 +1109,9 @@ static ClayWidgets__Interaction ClayWidgets__InteractButton(ClayWidgets_Context 
     }
     result.over = Clay_PointerOver(id);
     result.focused = focusId.id == id.id
-        ? ClayWidgets__RegisterFocusable(ctx, id, result.over) : ctx->focusedId == focusId.id;
-    ClayWidgets__KeepPointerCapture(ctx, id);
-    if (result.over) ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
+        ? ClayWidgets_RegisterFocusable(ctx, id, result.over) : ctx->focusedId == focusId.id;
+    ClayWidgets_KeepPointerCapture(ctx, id);
+    if (result.over) ClayWidgets_SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
     if (result.over && ctx->input.pointerPressed) {
         ClayWidgets__CapturePointer(ctx, id.id);
         ctx->focusedId = focusId.id;
@@ -1102,14 +1122,47 @@ static ClayWidgets__Interaction ClayWidgets__InteractButton(ClayWidgets_Context 
     return result;
 }
 
+ClayWidgets_Interaction ClayWidgets_InteractButton(ClayWidgets_Context *ctx, Clay_ElementId id) {
+    if (!ctx) return CLAY__INIT(ClayWidgets_Interaction) CLAY__DEFAULT_STRUCT;
+    return ClayWidgets__InteractButton(ctx, id, id);
+}
+
+void ClayWidgets_CapturePointer(ClayWidgets_Context *ctx, Clay_ElementId id) {
+    if (ctx && !ctx->disabledDepth && ctx->input.pointerDown) ClayWidgets__CapturePointer(ctx, id.id);
+}
+
+bool ClayWidgets_IsDragging(const ClayWidgets_Context *ctx, Clay_ElementId id) {
+    return ctx && !ctx->disabledDepth && id.id && ctx->activeId == id.id && ctx->input.pointerDown;
+}
+
+void ClayWidgets_ClearFocus(ClayWidgets_Context *ctx) {
+    if (!ctx) return;
+    ctx->focusedId = ctx->requestedFocusId = ctx->textInputId = 0;
+    ctx->textPointerSelecting = false;
+}
+
+bool ClayWidgets_IsEditing(const ClayWidgets_Context *ctx) {
+    return ctx && ctx->textInputId && ctx->focusedId == ctx->textInputId;
+}
+
+bool ClayWidgets_HasNavigationFocus(const ClayWidgets_Context *ctx) {
+    return ctx && ctx->navigationId && ctx->navigationId == ctx->focusedId;
+}
+
+bool ClayWidgets_RegisterNavigation(ClayWidgets_Context *ctx, Clay_ElementId id, bool over) {
+    if (!ClayWidgets_RegisterFocusable(ctx, id, over)) return false;
+    ctx->navigationId = id.id;
+    return true;
+}
+
 // A row in a list, table, tree or menu: hover and a click on release. It takes
 // no focus of its own (its list is the Tab stop, if anything is) and does not
 // capture the pointer, so a drag that starts on a row can still scroll the
 // panel it sits in.
 static ClayWidgets__Interaction ClayWidgets__InteractRow(ClayWidgets_Context *ctx, Clay_ElementId id) {
     ClayWidgets__Interaction result = {0};
-    result.over = ClayWidgets__Hovered(ctx, id);
-    if (result.over) ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
+    result.over = ClayWidgets_Hovered(ctx, id);
+    if (result.over) ClayWidgets_SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
     result.clicked = ClayWidgets__ConsumeClick(ctx, result.over);
     return result;
 }
@@ -1766,6 +1819,7 @@ void ClayWidgets_BeginFrame(
     ctx->input = input;
     ctx->shortcutsBlocked = false;
     ctx->activeDeclaredId = 0;
+    ctx->navigationId = ctx->declaredEditorId = 0;
     ctx->popupDeclared = false;
     ctx->releasedActiveId = !input.pointerDown ? ctx->activeId : 0;
     if (!input.pointerDown) ctx->activeId = 0;
@@ -1858,6 +1912,12 @@ Clay_RenderCommandArray ClayWidgets_EndFrame(ClayWidgets_Context *ctx) {
     Clay_RenderCommandArray result = Clay_EndLayout(ctx ? ctx->input.deltaTime : 0.0f);
     ClayWidgets__PaintDecorations(ctx, &result);
     if (ctx && ctx->modalCount != ctx->modalCountPrev) memset(ctx->scrollMomentumRemaining,0,sizeof(ctx->scrollMomentumRemaining));
+    // A removed editor cannot blur itself. Do this before restoring modal
+    // focus so the opener can acquire its caret again on the next frame.
+    if (ClayWidgets_IsEditing(ctx) && ctx->declaredEditorId != ctx->textInputId) {
+        ctx->focusedId = ctx->textInputId = 0;
+        ctx->textPointerSelecting = false;
+    }
     if (ctx && ctx->modalCount < ctx->modalCountPrev) {
         ctx->focusedId = ctx->modalReturnFocus[ctx->modalCount];
     }

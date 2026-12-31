@@ -123,18 +123,19 @@ typedef struct ClayWidgets__EditFocusState {
 static ClayWidgets__EditFocusState ClayWidgets__EditFocus(ClayWidgets_Context *ctx, Clay_ElementId id,
     const char *buffer, int32_t length) {
     ClayWidgets__EditFocusState state = {0};
-    state.over = ClayWidgets__Hovered(ctx, id);
+    state.over = ClayWidgets_Hovered(ctx, id);
     // I-beam over the editable text, held through a drag-selection even when
     // the pointer leaves the field.
     if (state.over || (ctx->textInputId == id.id && ctx->textPointerSelecting)) {
-        ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_TEXT);
+        ClayWidgets_SetCursor(ctx, CLAY_WIDGETS_CURSOR_TEXT);
     }
-    ClayWidgets__RegisterFocusable(ctx, id, state.over);
+    ClayWidgets_RegisterFocusable(ctx, id, state.over);
     if (ctx->input.pointerPressed && !state.over && ctx->focusedId == id.id) {
         ctx->focusedId = 0;
     }
     state.focused = ctx->focusedId == id.id;
 
+    if (state.focused) ctx->declaredEditorId = id.id;
     state.justFocused = state.focused && ctx->textInputId != id.id;
     if (state.justFocused) {
         ctx->textInputId = id.id;

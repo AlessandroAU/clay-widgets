@@ -15,6 +15,14 @@ bool ClayWidgets_Slider(
 );
 
 #ifdef CLAY_WIDGETS_IMPLEMENTATION
+#include <float.h>
+
+// Snap half steps toward the higher tick. A few ulps account for converting
+// pixels or a decimal draft into steps, bounded well below one step.
+static double ClayWidgets__NearestTick(double ticks, double epsilon) {
+    double tolerance = fmin(0.0001, 4 * epsilon * fmax(1, fabs(ticks)));
+    return floor(ticks + 0.5 + tolerance);
+}
 
 bool ClayWidgets_Slider(
     ClayWidgets_Context *ctx,
@@ -40,17 +48,23 @@ bool ClayWidgets_Slider(
     }
 
     float clamped = ClayWidgets__Clamp(*value, minValue, maxValue);
-    bool over = ClayWidgets__Hovered(ctx, id);
+    bool over = ClayWidgets_Hovered(ctx, id);
     // Keep the pointer cursor for the whole drag, even when the pointer
     // wanders off the track mid-drag.
     if (over || ctx->activeId == id.id) {
-        ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
+        ClayWidgets_SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
     }
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, over);
+    bool focused = ClayWidgets_RegisterNavigation(ctx, id, over);
 
     if (!disabled) {
         if (ctx->input.pointerPressed && over) {
-            ClayWidgets__CapturePointer(ctx, id.id);
+            if (options.resetOnDoubleClick && ClayWidgets__WasDoubleClick(ctx, id.id)) {
+                ctx->lastClickId = ctx->activeId = 0;
+                clamped = ClayWidgets__Clamp(options.resetValue, minValue, maxValue);
+            } else {
+                if (options.resetOnDoubleClick) ClayWidgets__RecordClick(ctx, id.id);
+                ClayWidgets__CapturePointer(ctx, id.id);
+            }
         }
         if (!ctx->input.pointerDown && ctx->activeId == id.id) {
             ctx->activeId = 0;
@@ -65,7 +79,7 @@ bool ClayWidgets_Slider(
 
                 if (step > 0.0f) {
                     float steps = (clamped - minValue) / step;
-                    clamped = minValue + (roundf(steps) * step);
+                    clamped = minValue + ((float)ClayWidgets__NearestTick(steps, FLT_EPSILON) * step);
                 }
                 clamped = ClayWidgets__Clamp(clamped, minValue, maxValue);
             }

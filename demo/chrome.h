@@ -14,7 +14,7 @@ static void DrawWindowControls(ClayWidgets_Context &ui, bool &quit) {
     CLAY(CLAY_ID("WindowControls"), { .layout = { .childGap = (uint16_t)(classic ? 2 : 3) } }) {
         for (int i = 0; i < 3; ++i) {
             Clay_ElementId id = CLAY_IDI("WindowButton", i);
-            auto button = ClayWidgets__InteractButton(&ui, id, id);
+            auto button = ClayWidgets_InteractButton(&ui, id);
             Clay_Color fill = button.active ? ui.theme.pressedColor : button.over ? ui.theme.hoverColor :
                 classic ? ui.theme.surfaceAltColor : ui.theme.surfaceColor;
             if (i == 2 && button.over) fill = ui.theme.dangerColor;

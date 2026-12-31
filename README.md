@@ -70,7 +70,7 @@ The tree separates three things: the renderer-agnostic **widget library**, the
 - Toggle / switch
 - Radio buttons
 - Tabs (pill and attached styles)
-- Slider
+- Slider and editable decimal slider with step rounding and reset
 - Colour picker (Windows-style palette and spectrum dialog, editable RGB/HSL and hex, original/new previews, optional alpha)
 - Progress bar
 - Text input
@@ -100,6 +100,12 @@ The library also ships `ClayWidgets_VirtualList` - a windowed list for very
 large datasets - which the tests cover but the demo does not. Its options, and
 those of every control above, are documented in
 [docs/api.md](docs/api.md).
+
+For custom layouts the [API reference](docs/api.md) also covers standalone
+dividers, fixed and measured virtual rows, scoped C++ theme overrides and
+the pointer and keyboard helpers for custom controls. The
+[raylib adapter](docs/api.md#raylib-input) handles input polling, UTF-8 text,
+wheel scaling and cursor translation for the demo and other applications.
 
 ## Interaction behavior
 

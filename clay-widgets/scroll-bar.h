@@ -35,8 +35,8 @@ void ClayWidgets_ScrollBar(
 
 static void ClayWidgets__ScrollArrow(ClayWidgets_Context *ctx, Clay_ElementId id, bool down, float height,
     Clay_ScrollContainerData scrollData, float scrollableHeight) {
-    bool over = ClayWidgets__Hovered(ctx, id);
-    ClayWidgets__KeepPointerCapture(ctx, id);
+    bool over = ClayWidgets_Hovered(ctx, id);
+    ClayWidgets_KeepPointerCapture(ctx, id);
     if (over && ctx->input.pointerPressed) ClayWidgets__CapturePointer(ctx, id.id);
     bool held = over && ctx->activeId == id.id && ctx->input.pointerDown;
     if (held) {
@@ -110,12 +110,12 @@ static void ClayWidgets__ScrollBarAt(
     Clay_ElementId scrollBarTrackId = ClayWidgets__ChildId(scrollContainerId, CLAY_STRING("ClayWidgetsScrollBarTrack"), 0);
     Clay_ElementId scrollBarId = ClayWidgets__ChildId(scrollContainerId, CLAY_STRING("ClayWidgetsScrollBarThumb"), 0);
     ClayWidgets__RegisterScrollbarWheel(ctx, scrollBarTrackId, scrollContainerId);
-    ClayWidgets__KeepPointerCapture(ctx, scrollBarId);
+    ClayWidgets_KeepPointerCapture(ctx, scrollBarId);
     bool overThumb = Clay_PointerOver(scrollBarId);
     // Keep the pointer cursor for the whole drag, even when the pointer
     // wanders off the thumb mid-drag.
     if (overThumb || ctx->activeId == scrollBarId.id) {
-        ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
+        ClayWidgets_SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
     }
 
     // Drag state lives in the per-widget pool, claimed only while this thumb

@@ -95,7 +95,7 @@ bool ClayWidgets_VirtualList(ClayWidgets_Context *ctx, Clay_ElementId id, int32_
     ClayWidgets_ItemTextFunction text, void *data, int32_t *selected, ClayWidgets_VirtualListOptions options) {
     if (!ctx || !text || !selected || count < 0) return false;
     ClayWidgets_BeginDisabled(ctx, options.disabled);
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, ClayWidgets__Hovered(ctx, id));
+    bool focused = ClayWidgets_RegisterNavigation(ctx, id, ClayWidgets_Hovered(ctx, id));
     int32_t before = *selected;
     *selected = ClayWidgets__MaxI32(-1,ClayWidgets__MinI32(*selected,count-1));
     if (focused) ClayWidgets__NavigateIndex(ctx, id.id, count, selected, 0, text, data);
@@ -201,7 +201,7 @@ bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
     state->sortChanged = state->selectionChanged = state->widthChanged = false;
     ClayWidgets_BeginDisabled(ctx, options.disabled);
     bool disabled = ctx->disabledDepth > 0;
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, ClayWidgets__Hovered(ctx, id));
+    bool focused = ClayWidgets_RegisterNavigation(ctx, id, ClayWidgets_Hovered(ctx, id));
     int32_t reveal = -1;
     if (focused && rowCount) {
         int32_t row = state->focusedRow;
@@ -266,17 +266,17 @@ bool ClayWidgets_DataTable(ClayWidgets_Context *ctx, Clay_ElementId id,
         for (int32_t i=0;i<columnCount;++i) {
             Clay_ElementId header = ClayWidgets__ChildId(id, CLAY_STRING("TableHeader"), i);
             Clay_ElementId handle = ClayWidgets__ChildId(id, CLAY_STRING("TableResize"), i);
-            if (!disabled) ClayWidgets__KeepPointerCapture(ctx, handle);
+            if (!disabled) ClayWidgets_KeepPointerCapture(ctx, handle);
             bool overHandle = !disabled && Clay_PointerOver(handle);
-            if (overHandle || ctx->activeId == handle.id) ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_RESIZE_X);
+            if (overHandle || ctx->activeId == handle.id) ClayWidgets_SetCursor(ctx, CLAY_WIDGETS_CURSOR_RESIZE_X);
             if (ctx->input.pointerPressed && overHandle) { ClayWidgets__CapturePointer(ctx, handle.id); state->dragX=ctx->input.mouseX; state->dragWidth=state->widths[i]; }
             if (!disabled && ctx->activeId==handle.id && ctx->input.pointerDown) {
                 state->widths[i]=fmaxf(minWidth,state->dragWidth+ctx->input.mouseX-state->dragX); state->widthChanged=true;
                 state->fixedWidthColumns |= (uint16_t)(1u << i);
             }
             bool overHeader = !disabled && !overHandle && Clay_PointerOver(header);
-            bool headerFocused = compare && !disabled && ClayWidgets__RegisterFocusable(ctx, header, overHeader);
-            if (compare && overHeader) ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
+            bool headerFocused = compare && !disabled && ClayWidgets_RegisterFocusable(ctx, header, overHeader);
+            if (compare && overHeader) ClayWidgets_SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
             if (compare && ctx->input.pointerPressed && overHeader) ClayWidgets__CapturePointer(ctx, header.id);
             bool sort = compare && !disabled && (ClayWidgets__ConsumeClick(ctx,overHeader && ctx->releasedActiveId == header.id)
                 || (headerFocused && ClayWidgets__ActivateFocused(ctx,header)));

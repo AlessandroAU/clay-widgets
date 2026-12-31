@@ -18,6 +18,16 @@ int main() {
     int ascii[]={32,63,65}; int extended[]={32,63,65,0xE9};
     int failures=0,checks=0;
     auto check=[&](bool condition,const char *name){++checks;if(!condition){++failures;std::printf("FAIL: %s\n",name);}};
+    char text[1] = {'x'};
+    const auto input = ClayWidgets_RaylibInput(text);
+    check(input.textUtf8 == text && input.textUtf8Length == 0 && text[0] == '\0',
+          "input returns a terminated, caller-owned buffer even with no space for characters");
+    check(ClayWidgets_RaylibCursor(CLAY_WIDGETS_CURSOR_DEFAULT) == MOUSE_CURSOR_DEFAULT
+          && ClayWidgets_RaylibCursor(CLAY_WIDGETS_CURSOR_POINTER) == MOUSE_CURSOR_POINTING_HAND
+          && ClayWidgets_RaylibCursor(CLAY_WIDGETS_CURSOR_TEXT) == MOUSE_CURSOR_IBEAM, "standard cursors");
+    check(ClayWidgets_RaylibCursor(CLAY_WIDGETS_CURSOR_RESIZE_X) == MOUSE_CURSOR_RESIZE_EW
+          && ClayWidgets_RaylibCursor(CLAY_WIDGETS_CURSOR_RESIZE_Y) == MOUSE_CURSOR_RESIZE_NS
+          && ClayWidgets_RaylibCursor(CLAY_WIDGETS_CURSOR_RESIZE_XY) == MOUSE_CURSOR_RESIZE_NWSE, "resize cursors");
     Font *embedded = FontCache_Atlas(cache, 16);
     check(embedded != &cache.fallback && FontCache_Get(cache, 16, 99) == embedded,
         "unknown font ID reuses the warmed embedded atlas");

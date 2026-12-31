@@ -47,12 +47,12 @@ bool ClayWidgets_Combo(
     Clay_ElementId triggerId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsComboTrigger"), 0);
     Clay_ElementId dropdownId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsComboDropdown"), 0);
 
-    bool triggerOver = ClayWidgets__Hovered(ctx, triggerId);
-    bool dropdownOver = ClayWidgets__Hovered(ctx, dropdownId);
+    bool triggerOver = ClayWidgets_Hovered(ctx, triggerId);
+    bool dropdownOver = ClayWidgets_Hovered(ctx, dropdownId);
     if (triggerOver || dropdownOver) {
-        ClayWidgets__SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
+        ClayWidgets_SetCursor(ctx, CLAY_WIDGETS_CURSOR_POINTER);
     }
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, ClayWidgets__Hovered(ctx, id) || triggerOver || dropdownOver);
+    bool focused = ClayWidgets_RegisterFocusable(ctx, id, ClayWidgets_Hovered(ctx, id) || triggerOver || dropdownOver);
     bool isOpen = ClayWidgets__PopupIsOpen(ctx, id);
     if (isOpen && ctx->comboHighlightIndex >= itemCount) ctx->comboHighlightIndex = itemCount - 1;
 
@@ -242,7 +242,7 @@ bool ClayWidgets_Combo(
             for (int32_t i = 0; i < itemCount; i++) {
                 Clay_ElementId itemId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsComboItem"), i);
                 // The highlight has to stay visible on the selected item too.
-                bool highlighted = ClayWidgets__Hovered(ctx, itemId) || i == ctx->comboHighlightIndex;
+                bool highlighted = ClayWidgets_Hovered(ctx, itemId) || i == ctx->comboHighlightIndex;
                 ClayWidgets__RowColors colors = ClayWidgets__RowColorsFor(ctx, i == *selectedIndex && !highlighted, highlighted);
                 // Resting items are opaque rather than clear, so the list reads
                 // as one sheet edge to edge: on a beveled theme they cover the

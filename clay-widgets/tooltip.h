@@ -46,8 +46,10 @@ void ClayWidgets_Tooltip(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Clay
     // Accumulate dwell time while hovered; sweeping across a row of controls
     // restarts each anchor's timer so tooltips don't flash. A NULL from an
     // exhausted pool means no timer, so the tooltip simply never appears.
+    // Stateful controls own the anchor key. Keep the timer on the tooltip itself.
+    Clay_ElementId tooltipId = ClayWidgets__ChildId(anchorId, CLAY_STRING("ClayWidgetsTooltip"), 0);
     ClayWidgets__TooltipState *state =
-        (ClayWidgets__TooltipState *)ClayWidgets_GetState(ctx, anchorId.id, (int32_t)sizeof(*state));
+        (ClayWidgets__TooltipState *)ClayWidgets_GetState(ctx, tooltipId.id, (int32_t)sizeof(*state));
     if (!state) {
         return;
     }
@@ -61,8 +63,6 @@ void ClayWidgets_Tooltip(ClayWidgets_Context *ctx, Clay_ElementId anchorId, Clay
     if (state->dwell < delaySeconds) {
         return;
     }
-
-    Clay_ElementId tooltipId = ClayWidgets__ChildId(anchorId, CLAY_STRING("ClayWidgetsTooltip"), 0);
 
     ClayWidgets_SetEdge(ctx, tooltipId, CLAY_WIDGETS_EDGE_FRAME);
     CLAY(tooltipId, {

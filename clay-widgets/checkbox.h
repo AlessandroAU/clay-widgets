@@ -64,7 +64,13 @@ static void ClayWidgets__CheckMark(ClayWidgets_Context *ctx, Clay_ElementId id, 
             Clay_TextElementConfig tick = ClayWidgets__BodyText(ctx, mark);
             // Fills the box the way a tick does, at any box size.
             tick.fontSize = (uint16_t)(size * 0.7f);
-            CLAY_TEXT(CLAY_STRING("X"), tick);
+            Clay_String glyph = CLAY_STRING("X");
+            if (ctx->theme.checkGlyph.chars && ctx->theme.checkGlyph.length > 0) {
+                glyph = ctx->theme.checkGlyph;
+                tick.fontId = ctx->theme.checkFont;
+                if (ctx->theme.checkFontSize) tick.fontSize = ctx->theme.checkFontSize;
+            }
+            CLAY_TEXT(glyph, tick);
         }
     }
 }
@@ -90,7 +96,8 @@ bool ClayWidgets_Checkbox(ClayWidgets_Context *ctx, Clay_ElementId id, Clay_Stri
             .layoutDirection = CLAY_LEFT_TO_RIGHT,
         },
     }) {
-        ClayWidgets__CheckMark(ctx, boxId, ClayWidgets__ControlSize(ctx), *value, interaction.focused || interaction.over);
+        float size = ctx->theme.checkboxSize ? ctx->theme.checkboxSize : ClayWidgets__ControlSize(ctx);
+        ClayWidgets__CheckMark(ctx, boxId, size, *value, interaction.focused || interaction.over);
         ClayWidgets__Text(ctx, text, ctx->theme.textColor);
     }
 

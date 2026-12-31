@@ -35,7 +35,7 @@ bool ClayWidgets_Segmented(
         return false;
     }
 
-    bool focused = ClayWidgets__RegisterFocusable(ctx, id, ClayWidgets__Hovered(ctx, id));
+    bool focused = ClayWidgets_RegisterNavigation(ctx, id, ClayWidgets_Hovered(ctx, id));
     int32_t initial = *selectedIndex;
     if (focused) {
         ClayWidgets__NavigateIndex(ctx, id.id, segmentCount, selectedIndex, CLAY_WIDGETS__NAV_HORIZONTAL, NULL, NULL);
@@ -62,7 +62,7 @@ bool ClayWidgets_Segmented(
     }) {
         for (int32_t i = 0; i < segmentCount; i++) {
             Clay_ElementId cellId = ClayWidgets__ChildId(id, CLAY_STRING("ClayWidgetsSegment"), i);
-            bool cellOver = ClayWidgets__Hovered(ctx, cellId);
+            bool cellOver = ClayWidgets_Hovered(ctx, cellId);
             bool selected = (i == *selectedIndex);
 
             // Classic segments are a row of toolbar buttons: the chosen one is
